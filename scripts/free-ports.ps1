@@ -1,8 +1,8 @@
-# free-ports.ps1 - Bebaskan port TrueCount (5173 Vite, 5183 HMR, 8000 PHP)
+# free-ports.ps1 - Bebaskan port TrueCount (5173 Vite, 5183 HMR, 8000 PHP, 8787 NEAR anchor sidecar)
 # Jalankan:  powershell -ExecutionPolicy Bypass -File scripts/free-ports.ps1
 # Berguna saat "Port X is already in use" padahal tidak ada terminal yang aktif.
 
-$ports = @(5173, 5183, 8000)
+$ports = @(5173, 5183, 8000, 8787)
 
 $states = @('Listen', 'TimeWait', 'FinWait1', 'FinWait2', 'CloseWait', 'Closing', 'LastAck')
 $pids = Get-NetTCPConnection -State $states -ErrorAction SilentlyContinue |

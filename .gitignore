@@ -12,6 +12,13 @@ backend/vendor/
 frontend/node_modules/
 frontend/dist/
 
+# ── NEAR anchor sidecar (Issue #79) ──────────────────────
+# .env berisi kunci privat NEAR — JANGAN pernah commit.
+# Cargo.lock justru di-commit agar build kontrak reproducible.
+sidecar/.env
+sidecar/node_modules/
+sidecar/contract/target/
+
 # ── Storage (file upload / temp) ─────────────────────────
 backend/storage/encrypted/
 backend/storage/temp/

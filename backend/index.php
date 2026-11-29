@@ -576,6 +576,15 @@ match (true) {
         require_once __DIR__ . '/api/elections/blockchain-verify.php';
     })(),
 
+    // Retry anchor on-chain (Issue #79) — hanya untuk block yang
+    // sudah di-seal berstatus pending/failed.
+    $uri === '/elections/blockchain/anchor' && $method === 'POST' => (function () {
+        require_once __DIR__ . '/api/elections/blockchain-anchor.php';
+    })(),
+    $uri === '/elections/blockchain/anchor' => (function () {
+        jsonResponse(['error' => 'Method tidak diizinkan.'], 405);
+    })(),
+
     // ── Dev Page (Admin + Dev only) ───────────────────────────
 
     $uri === '/dev/flow' && $method === 'GET' => (function () {

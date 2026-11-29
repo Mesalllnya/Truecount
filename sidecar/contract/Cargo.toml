@@ -1,0 +1,22 @@
+[package]
+name = "truecount-anchor"
+version = "0.1.0"
+edition = "2021"
+description = "Kontrak storage Merkle root TrueCount di NEAR testnet"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# Fitur `legacy` memberikan `near_sdk::collections` (LookupMap)
+# yang dipakai kontrak ini untuk menyimpan election_id -> merkle_root.
+near-sdk = { version = "5", features = ["legacy"] }
+
+[profile.release]
+codegen-units = 1
+opt-level = "z"
+lto = true
+debug = false
+panic = "abort"
+overflow-checks = true

@@ -895,6 +895,74 @@ function UserSecuritySearchPanel() {
    ══════════════════════════════════════════════════════════ */
 
 
+/* ── Anchor on-chain helpers (Issue #79) ─────────────────── */
+
+function explorerUrl(txHash, network) {
+  const host =
+    network === 'mainnet' ? 'nearblocks.io' : 'testnet.nearblocks.io'
+  return `https://${host}/txns/${txHash}`
+}
+
+const ANCHOR_LABELS = {
+  none: 'Belum di-anchor',
+  pending: 'Pending (belum terkirim)',
+  anchored: 'Anchored ✓',
+  failed: 'Gagal',
+}
+
+function AnchorBadge({ status }) {
+  const color =
+    status === 'anchored' ? '#15803d'
+    : status === 'pending' ? '#b45309'
+    : status === 'failed' ? '#b91c1c'
+    : '#64748b'
+  return (
+    <span
+      style={{
+        color,
+        fontWeight: 600,
+        background: status === 'anchored' ? '#dcfce7' : '#fee2e2',
+        padding: '0.1rem 0.5rem',
+        borderRadius: '999px',
+        fontSize: '0.8rem',
+      }}
+    >
+      {ANCHOR_LABELS[status] || status}
+    </span>
+  )
+}
+
+const ONCHAIN_LABELS = {
+  match: 'Cocok ✓',
+  mismatch: 'TIDAK cocok ✗',
+  not_anchored: 'Belum di-anchor',
+  unreachable: 'Sidecar tidak terjangkau',
+  read_failed: 'Gagal membaca RPC',
+  disabled: 'Anchor dinonaktifkan',
+  not_sealed: 'Belum di-seal',
+}
+
+function OnChainBadge({ status, valid }) {
+  const color =
+    valid === true ? '#15803d'
+    : valid === false && status === 'mismatch' ? '#b91c1c'
+    : '#b45309'
+  return (
+    <span
+      style={{
+        color,
+        fontWeight: 600,
+        background: valid === true ? '#dcfce7' : '#fef3c7',
+        padding: '0.1rem 0.5rem',
+        borderRadius: '999px',
+        fontSize: '0.8rem',
+      }}
+    >
+      {ONCHAIN_LABELS[status] || status}
+    </span>
+  )
+}
+
 function BlockchainAuditPanel() {
   const [elections, setElections] = useState([])
   const [selectedId, setSelectedId] = useState('')
@@ -954,18 +1022,31 @@ function BlockchainAuditPanel() {
       return
     }
 
+    if (
+      type === 'anchor' &&
+      !window.confirm(
+        `Terbitkan / ulangi anchor on-chain untuk election "${selectedElection.title}"?`
+      )
+    ) {
+      return
+    }
+
     setProcessing(true)
     setError('')
     setResult(null)
     setAction(type)
 
     try {
+      const endpoint =
+        type === 'seal' ? '/elections/blockchain/seal'
+        : type === 'anchor' ? '/elections/blockchain/anchor'
+        : '/elections/blockchain/verify'
+
       const url =
-        apiUrl(`/elections/blockchain/${type === 'seal' ? 'seal' : 'verify'}`) +
-        `?id=${encodeURIComponent(selectedElection.id)}`
+        apiUrl(endpoint) + `?id=${encodeURIComponent(selectedElection.id)}`
 
       const res = await fetch(url, {
-        method: type === 'seal' ? 'POST' : 'GET',
+        method: type === 'verify' ? 'GET' : 'POST',
         headers: {
           Authorization: `Bearer ${token}`,
         },
@@ -974,7 +1055,8 @@ function BlockchainAuditPanel() {
       const data = await readJson(res)
 
       // HTTP 409 pada verify berarti chain tidak valid.
-      if (!res.ok && res.status !== 409) {
+      // HTTP 502 pada anchor berarti transaksi NEAR gagal.
+      if (!res.ok && res.status !== 409 && res.status !== 502) {
         throw new Error(
           data.error || data.message || 'Operasi blockchain gagal.'
         )
@@ -1084,6 +1166,22 @@ function BlockchainAuditPanel() {
               ? 'Memverifikasi...'
               : 'Verify Blockchain'}
           </button>
+
+          <button
+            type="button"
+            className="create-submit"
+            disabled={processing || !selectedElection}
+            onClick={() => handleBlockchainAction('anchor')}
+            style={{
+              background: '#7c3aed',
+              borderColor: '#7c3aed',
+            }}
+            title="Terbitkan / ulangi anchor Merkle root ke NEAR testnet"
+          >
+            {processing && action === 'anchor'
+              ? 'Meng-anchor...'
+              : 'Anchor on-chain'}
+          </button>
         </div>
 
         {error && (
@@ -1114,6 +1212,8 @@ function BlockchainAuditPanel() {
             <h3 style={{ marginTop: 0 }}>
               {result.action === 'seal'
                 ? 'Hasil Sealing'
+                : result.action === 'anchor'
+                ? 'Hasil Anchor On-chain'
                 : 'Hasil Verifikasi'}
             </h3>
 
@@ -1126,7 +1226,8 @@ function BlockchainAuditPanel() {
 
             {result.data && (
               <div style={{ fontSize: '0.85rem', overflowWrap: 'anywhere' }}>
-                {result.data.ballot_count !== undefined && (
+                {result.data.ballot_count !== undefined &&
+                  result.data.ballot_count !== null && (
                   <p>
                     Ballot Count: {result.data.ballot_count}
                   </p>
@@ -1166,6 +1267,112 @@ function BlockchainAuditPanel() {
                   <p>
                     Failed Block: {result.data.failed_block}
                   </p>
+                )}
+
+                {/* ── Anchor on-chain (Issue #79) ─────────────── */}
+                {result.data.anchor_status !== undefined && (
+                  <div
+                    style={{
+                      marginTop: '0.75rem',
+                      padding: '0.75rem',
+                      borderRadius: '8px',
+                      background: '#f5f3ff',
+                      border: '1px solid #ddd6fe',
+                    }}
+                  >
+                    <p style={{ marginTop: 0 }}>
+                      <strong>Anchor NEAR: </strong>
+                      <AnchorBadge status={result.data.anchor_status} />
+                    </p>
+
+                    {result.data.tx_hash && (
+                      <p style={{ marginBottom: '0.35rem' }}>
+                        Tx Hash:{' '}
+                        <a
+                          href={
+                            result.data.explorer_url ||
+                            explorerUrl(
+                              result.data.tx_hash,
+                              result.data.near_network
+                            )
+                          }
+                          target="_blank"
+                          rel="noreferrer"
+                          style={{ wordBreak: 'break-all' }}
+                        >
+                          {result.data.tx_hash} ↗
+                        </a>
+                      </p>
+                    )}
+
+                    {result.data.near_account && (
+                      <p style={{ marginBottom: '0.35rem' }}>
+                        Akun: <code>{result.data.near_account}</code>
+                        {result.data.near_network
+                          ? ` (${result.data.near_network})`
+                          : ''}
+                      </p>
+                    )}
+
+                    {result.data.anchor_error && (
+                      <p style={{ marginBottom: 0, color: '#b45309' }}>
+                        Error: {result.data.anchor_error}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {/* ── Hasil perbandingan on-chain (verify) ───── */}
+                {result.data.onchain_status !== undefined && (
+                  <div
+                    style={{
+                      marginTop: '0.75rem',
+                      padding: '0.75rem',
+                      borderRadius: '8px',
+                      background:
+                        result.data.onchain_valid === true
+                          ? '#f0fdf4'
+                          : result.data.onchain_valid === false
+                          ? '#fef2f2'
+                          : '#f8fafc',
+                      border: '1px solid #e2e8f0',
+                    }}
+                  >
+                    <p style={{ marginTop: 0 }}>
+                      <strong>Verifikasi On-chain: </strong>
+                      <OnChainBadge
+                        status={result.data.onchain_status}
+                        valid={result.data.onchain_valid}
+                      />
+                    </p>
+
+                    {result.data.onchain_merkle_root && (
+                      <p style={{ marginBottom: '0.35rem' }}>
+                        Root On-chain:{' '}
+                        <code>{result.data.onchain_merkle_root}</code>
+                      </p>
+                    )}
+
+                    {result.data.onchain_status === 'mismatch' && (
+                      <p style={{ marginBottom: 0, color: '#b91c1c' }}>
+                        Root di NEAR berbeda dengan data lokal — hasil lokal
+                        tidak dapat dipercaya.
+                      </p>
+                    )}
+
+                    {(result.data.onchain_status === 'unreachable' ||
+                      result.data.onchain_status === 'read_failed' ||
+                      result.data.onchain_status === 'not_anchored') && (
+                      <p style={{ marginBottom: 0, color: '#b45309' }}>
+                        Belum bisa dicek on-chain
+                        {result.data.onchain_error
+                          ? `: ${result.data.onchain_error}`
+                          : '.'}{' '}
+                        Jalankan <em>Anchor on-chain</em> bila status anchor
+                        masih pending/failed.
+                      </p>
+                    )}
+                  </div>
                 )}
               </div>
             )}

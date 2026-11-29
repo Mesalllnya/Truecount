@@ -14,10 +14,11 @@
 5. [Membuat Undangan](#5-membuat-undangan)
 6. [Mengelola Undangan](#6-mengelola-undangan)
 7. [USB Token (MFA)](#7-usb-token-mfa)
-8. [Pesan Suara Admin](#8-pesan-suara-admin)
+8. [Safe Zone: Pesan Suara Admin](#8-safe-zone-pesan-suara-admin)
 9. [Troubleshooting](#9-troubleshooting)
 10. [Log Keamanan (Audit Login)](#10-log-keamanan-audit-login)
 11. [Profil Pengguna & Foto Identitas](#11-profil-pengguna--foto-identitas)
+12. [Safe Zone: Penyimpanan File Pribadi](#12-safe-zone-penyimpanan-file-pribadi)
 
 ---
 
@@ -216,13 +217,13 @@ Output sukses:
 
 ---
 
-## 8. Pesan Suara Admin
+## 8. Safe Zone: Pesan Suara Admin
 
-Fitur **Pesan Suara** kini menjadi tab di halaman **Pesan Terenkripsi** (`/pesan-terenkripsi?tab=suara`) dan dipakai admin untuk mengirim rekaman audio terenkripsi ke admin lain. Tab ini hanya muncul setelah login sebagai **admin**; URL lama `/pesan-suara` otomatis diarahkan ke tab tersebut.
+Fitur **Pesan Suara** kini menjadi sub-tab di halaman **Safe Zone** (`/safe-zone?tab=komunikasi&sub=suara`) dan dipakai admin untuk mengirim rekaman audio terenkripsi ke admin lain. Tab ini hanya muncul setelah login sebagai **admin**; URL lama `/pesan-suara` otomatis diarahkan ke tab tersebut.
 
 ### 8.1. Mengirim Pesan Suara
 
-1. Buka menu **Pesan Terenkripsi** di navigasi, lalu pilih tab **Pesan Suara**.
+1. Buka menu **Safe Zone** di navigasi, lalu pilih sub-tab **Pesan Suara**.
 2. Pilih **Penerima** dari dropdown (hanya admin aktif selain akun sendiri).
 3. Klik **Mulai Rekam** → izinkan akses mikrofon saat browser/aplikasi meminta.
 4. Klik **Hentikan Rekaman** setelah selesai (durasi maksimal **5 menit**).
@@ -328,6 +329,36 @@ Admin bisa membuka profil user lain lewat URL `/profil/{user_id}` — berguna sa
 | Siapa yang bisa melihat | Hanya pemilik akun dan admin |
 | Jenis identitas | KTP atau SIM (dipilih saat registrasi) |
 | Ganti foto ID | Belum tersedia — foto mengikuti data saat registrasi |
+
+---
+
+## 12. Safe Zone: Penyimpanan File Pribadi
+
+Menu **Safe Zone** di navigasi (ikon perisai) membuka dua sub-tab: **Komunikasi Terenkripsi** dan **Penyimpanan File**. Sub-tab Penyimpanan File hanya tampil untuk akun **admin**.
+
+### 12.1. Mengunggah File
+
+1. Buka **Safe Zone** → sub-tab **Penyimpanan File**.
+2. **Seret file ke area bertanda seret-dan-lepas**, atau klik area tersebut untuk memilih file (bisa lebih dari sekaligus).
+3. File langsung diunggah dan **dienkripsi otomatis** sebelum disimpan.
+
+| Batasan | Nilai |
+| --- | --- |
+| Ukuran per file | maksimal **20 MB** |
+| Kuota per akun admin | **50 MB** (total seluruh file) |
+| Lokasi penyimpanan | `storage/private/admin-private/{id admin}/` |
+| Algoritma | ChaCha20-Poly1305 (audio: obfuscasi) |
+
+Bar kuota di atas area unggah menampilkan berapa yang sudah terpakai dan sisa kuota. Jika kuota tidak cukup, unggah ditolak dengan pesan jelas.
+
+### 12.2. Mencari, Mengunduh, dan Menghapus
+
+- **Cari file**: ketik nama/tipe file pada kotak pencarian — daftar langsung tersaring.
+- **Unduh**: klik ikon unduh → file didekripsi di server lalu tersimpan dengan nama aslinya.
+- **Hapus**: klik ikon hapus → konfirmasi → file hilang dari disk **dan** database.
+- **Muat ulang**: ikon panah melingkar menyegarkan daftar.
+
+> File hanya bisa diakses oleh akun admin pemiliknya. Admin lain mendapat `404`, dan non-admin mendapat `403`.
 
 ---
 

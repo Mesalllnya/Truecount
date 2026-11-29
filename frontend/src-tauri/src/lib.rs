@@ -446,6 +446,7 @@ fn prepare_runtime_backend(
         "storage/logs",
         "storage/private/encrypted-files",
         "storage/private/candidate-photos",
+        "storage/private/admin-private",
         "storage/auth_photos",
         "uploads/candidates",
     ] {
@@ -511,9 +512,21 @@ fn spawn_php_backend(app: &tauri::AppHandle, config: &AppConfig) -> Result<(), S
 
     let mut cmd = Command::new("php");
     cmd.env("TC_ENV_PATH", &env_path);
-    cmd.args(["-S", bind_addr, "-t"])
-        .arg(&backend_dir)
-        .arg(&router);
+    // Batas upload harus cukup untuk fitur penyimpanan admin (maks 20 MB/file).
+    // Default PHP (2M/8M) akan memotong request sebelum sampai ke backend.
+    cmd.args([
+        "-S",
+        bind_addr,
+        "-t",
+    ])
+    .arg(&backend_dir)
+    .args([
+        "-d",
+        "upload_max_filesize=25M",
+        "-d",
+        "post_max_size=25M",
+    ])
+    .arg(&router);
 
     // Sembunyikan window konsol PHP di Windows
     #[cfg(target_os = "windows")]

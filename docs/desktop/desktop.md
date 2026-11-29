@@ -89,7 +89,7 @@ Hot reload React tetap berfungsi seperti biasa.
 
 > Jika port 8000 sudah dipakai (misal kamu menjalankan `php -S` manual untuk web dev),
 > app akan memakai server yang sudah ada dan tidak spawn yang baru.
-> Kalau tetap ingin menjalankan PHP manual: `php -S localhost:8000 -t backend backend/index.php`.
+> Kalau tetap ingin menjalankan PHP manual: `php -d upload_max_filesize=25M -d post_max_size=25M -S localhost:8000 -t backend backend/index.php` (flag `-d` wajib agar upload file sampai 20 MB tidak dipotong default PHP 2M/8M).
 
 ---
 
@@ -288,6 +288,7 @@ Semua file upload disatukan di **satu root**: `<backend>/storage/`
 | Foto identitas KTP/SIM (registrasi) | `<backend>/storage/id_photos/` |
 | File terenkripsi (voice, dsb) | `<backend>/storage/private/encrypted-files/` |
 | Foto paslon (PNG steganografi, terlihat normal dari disk) | `<backend>/storage/private/candidate-photos/` |
+| Penyimpanan pribadi admin (per akun, terenkripsi) | `<backend>/storage/private/admin-private/{adminId}/` |
 | Log aplikasi | `<backend>/storage/logs/` |
 | Upload publik (legacy) | `<backend>/uploads/candidates/` |
 

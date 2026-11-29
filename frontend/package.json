@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "dev:https": "cross-env TC_HTTPS=1 vite --host",
-    "dev:backend": "php -S localhost:8000 -t ../backend ../backend/index.php",
+    "dev:backend": "php -d upload_max_filesize=25M -d post_max_size=25M -S localhost:8000 -t ../backend ../backend/index.php",
     "dev:full": "npm run free-ports && concurrently -n php,vite -c red,cyan \"npm:dev:backend\" \"npm:dev\"",
     "free-ports": "powershell -ExecutionPolicy Bypass -File ../scripts/free-ports.ps1",
     "build": "vite build",

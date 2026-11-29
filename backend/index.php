@@ -592,6 +592,48 @@ match (true) {
         jsonResponse(['error' => 'Method tidak diizinkan.'], 405);
     })(),
 
+    // ── Admin Private Storage ─────────────────────────────────
+    // File pribadi admin, terenkripsi lewat FileEncryptionService.
+    // Disimpan di storage/private/admin-private/{adminId}/
+
+    $uri === '/admin/storage/upload' && $method === 'POST' => (function () {
+        require_once __DIR__ . '/api/admin/storage/upload.php';
+    })(),
+    $uri === '/admin/storage/upload' => (function () {
+        jsonResponse(['error' => 'Method tidak diizinkan.'], 405);
+    })(),
+
+    $uri === '/admin/storage/list' && $method === 'GET' => (function () {
+        require_once __DIR__ . '/api/admin/storage/list.php';
+    })(),
+    $uri === '/admin/storage/list' => (function () {
+        jsonResponse(['error' => 'Method tidak diizinkan.'], 405);
+    })(),
+
+    preg_match('#^/admin/storage/(\d+)/download$#', $uri, $m) && $method === 'GET' => (function () use ($m) {
+        $_GET['id'] = $m[1];
+        require_once __DIR__ . '/api/admin/storage/download.php';
+    })(),
+    preg_match('#^/admin/storage/(\d+)/download$#', $uri) => (function () {
+        jsonResponse(['error' => 'Method tidak diizinkan.'], 405);
+    })(),
+
+    preg_match('#^/admin/storage/(\d+)/info$#', $uri, $m) && $method === 'GET' => (function () use ($m) {
+        $_GET['id'] = $m[1];
+        require_once __DIR__ . '/api/admin/storage/info.php';
+    })(),
+    preg_match('#^/admin/storage/(\d+)/info$#', $uri) => (function () {
+        jsonResponse(['error' => 'Method tidak diizinkan.'], 405);
+    })(),
+
+    preg_match('#^/admin/storage/(\d+)$#', $uri, $m) && $method === 'DELETE' => (function () use ($m) {
+        $_GET['id'] = $m[1];
+        require_once __DIR__ . '/api/admin/storage/delete.php';
+    })(),
+    preg_match('#^/admin/storage/(\d+)$#', $uri) => (function () {
+        jsonResponse(['error' => 'Method tidak diizinkan.'], 405);
+    })(),
+
     // 404
     default => jsonResponse(['error' => 'Endpoint tidak ditemukan.'], 404),
 };

@@ -231,7 +231,7 @@ frontend/src/pages/
   ClientConfigPage.jsx + .css  - Halaman konfigurasi server desktop (/__server): mode Client/Server + panduan menyalakan server (XAMPP, migrate, jalankan backend, firewall), tes koneksi, simpan & sambungkan
   ServerErrorPage.jsx          - Halaman /server-error saat backend/database tidak dapat dihubungi
   ResultsPage.jsx + .css       - Halaman hasil pemilihan (/hasil/:id): tally suara, verifikasi blockchain, statistik partisipasi
-  EncryptedMessagesPage.jsx    - Halaman pesan terenkripsi (/pesan-terenkripsi): halaman bertab **Pesan Teks** (enkripsi/dekripsi) + **Pesan Suara** (admin), sinkron dengan `?tab=teks|suara`
+  EncryptedMessagesPage.jsx    - Halaman **Safe Zone** (/safe-zone): sub-tab **Komunikasi Terenkripsi** (tab **Pesan Teks** (enkripsi/dekripsi) + **Pesan Suara** (admin)) dan **Penyimpanan File** (admin), sinkron dengan `?tab=komunikasi|file` + `?sub=teks|suara`
   DevPage.jsx + DevPage.css    - **Halaman Dev (/dev): diagram flow aplikasi + grid algoritma kriptografi, hanya Admin + Dev**
 frontend/src/components/
   HealthMonitor.jsx             - Render null; polling /health di background, error → console (bukan UI)
@@ -301,8 +301,8 @@ database/migrate.php              - php database/migrate.php [--seed] [--fresh]
 | `/profil/:userId?` | `UserProfilePage` | Profil pengguna + foto KTP/SIM (lightbox) + form permintaan perubahan data; tanpa `userId` = profil sendiri, admin boleh lihat user lain |
 | `/server-error` | `ServerErrorPage` | Halaman error saat backend/database tidak dapat dihubungi |
 | `/usb-token-test` | `UsbTokenTestPage` | Halaman test USB token: deteksi, decrypt, challenge-response (ada auth guard) |
-| `/pesan-terenkripsi` | `EncryptedMessagesPage` | Halaman bertab **Pesan Teks** & **Pesan Suara** (admin), state tab via `?tab=teks\|suara` (Sprint 3 ✅, ada auth guard) |
-| `/pesan-suara` | Redirect → `/pesan-terenkripsi?tab=suara` | Alias lama halaman pesan suara |
+| `/safe-zone` (alias lama `/pesan-terenkripsi`) | `EncryptedMessagesPage` | **Safe Zone**: sub-tab **Komunikasi Terenkripsi** (Pesan Teks & Pesan Suara, admin) + **Penyimpanan File** (admin), state via `?tab=komunikasi\|file` & `?sub=teks\|suara` (ada auth guard) |
+| `/pesan-suara` | Redirect → `/safe-zone?tab=komunikasi&sub=suara` | Alias lama halaman pesan suara |
 | `/log-keamanan/:id` | `UserSecurityLogPage` | **Riwayat percobaan login + foto kamera (audit admin)** |
 | `/dev` | `DevPage` | **Halaman Dev - diagram flow isometrik + grid kriptografi (hanya admin + dev)** |
 | `/login` | Redirect → `/masuk` | Alias lama |
@@ -1259,7 +1259,7 @@ Saat menambahkan endpoint baru, selalu update:
 35. **Foto paslon dipisah ke folder sendiri** (26 Nov 2026) - Sebelumnya semua file terenkripsi (foto paslon + voice message) campur di `storage/private/encrypted-files/`. Sekarang foto paslon disimpan di `storage/private/candidate-photos/`.
     - **Skema:** tabel `encrypted_files` dapat kolom baru `storage_dir VARCHAR(64) NOT NULL DEFAULT 'encrypted-files'` (migration `016_add_storage_dir_to_encrypted_files.sql`, pola idempoten information_schema sama dengan 011). `FileEncryptionService::encryptAndStore()` menerima parameter ke-4 `$subdir`; `decryptById()` membaca `storage_dir` dari DB (baris lama tanpa nilai → fallback `encrypted-files`).
     - **Penulis foto paslon** (wajib ikut `'candidate-photos'`): `upload_photo.php` dan `scripts/bulk_import_paslon.php`. Voice message tetap default `encrypted-files`.
-    - **Validasi anti path-traversal:** `SUBDIR_PATTERN` `/^[a-z0-9][a-z0-9_-]{0,63}$/` di `getStorageDirectory()` — nama folder apa pun di luar pola ini akan melempar exception, jadi jangan pernah meneruskan input user sebagai `$subdir`.
+    - **Validasi anti path-traversal:** `SUBDIR_PATTERN` di `getStorageDirectory()` hanya menerima segmen `[a-z0-9][a-z0-9_-]{0,63}` (maksimal 3 segmen dipisah `/`, total ≤ 64 karakter, tanpa titik) — nama folder apa pun di luar pola ini akan melempar exception, jadi jangan pernah meneruskan input user mentah sebagai `$subdir`. Pola ini diperluas di catatan 39 untuk mendukung `admin-private/{adminId}`.
     - **Data lama:** pindah pakai `scripts/move_candidate_photos.php` (dry-run default, `--apply` untuk eksekusi; idempoten). Script tidak ikut ke image Docker karena `scripts` ada di `.dockerignore` — copy dulu ke container kalau perlu.
     - Folder baru ikut didaftarkan di `docker/entrypoint.sh`, `Dockerfile`, dan `frontend/src-tauri/src/lib.rs` (daftar `create_dir_all`).
     - **Celah lama yang belum ditangani:** `candidates/delete.php` menghapus baris kandidat tapi **tidak** menghapus file di `encrypted_files` (FK-nya `ON DELETE SET NULL` juga tidak memicu hapus file) → file `.enc` jadi yatim. Bersihkan manual lewat DB + storage kalau menemukan. Hapus election pun tidak membersihkan foto kandidatnya.
@@ -1288,3 +1288,31 @@ Saat menambahkan endpoint baru, selalu update:
     - Mode `standalone` tetap dikenali di `appConfig.ts`/Rust sebagai nilai lama (default dev), tetapi halaman menampilkannya sebagai **Server** dan menyimpannya sebagai `server` (`uiMode()` di `ClientConfigPage.jsx`). Jangan hapus dukungan `standalone` di Rust tanpa memigrasikan `app_config.json` lama.
     - Saat mode Server aktif, form menampilkan `ServerGuide` (`SERVER_STEPS`): nyalakan MySQL XAMPP → isi `.env` → `php database/migrate.php --seed` → jalankan `php -S 0.0.0.0:8000 -t backend backend/index.php` (atau biarkan Tauri spawn) → `.\scripts\deploy-server.ps1 -OpenFirewall` → tes `/health`. Gaya: `.cc-guide*` di `ClientConfigPage.css`, grid mode jadi 2 kolom.
     - `npm run build` sukses setelah perubahan; tidak ada perubahan backend/API.
+
+39. **Admin Private Storage: penyimpanan pribadi terenkripsi per admin** (29 Nov 2026) - Implementasi issue #76. Setiap admin punya folder sendiri di `storage/private/admin-private/{adminId}/`, dan semua file otomatis dienkripsi lewat `FileEncryptionService` yang sudah ada (tidak ada service/algoritma crypto baru).
+    - **Algoritma (pilihan user): otomatis per tipe file.** Audio → `AudioObfuscationService` (header dipertahankan, samples di-XOR), non-audio → ChaCha20-Poly1305 dengan AAD `truecount:file:v1:user:{adminId}`. Tidak ada perubahan pada `ChaCha20Poly1305Service`/`AESGCMService`.
+    - **Path per admin:** `FileEncryptionService::adminStorageDir($adminId)` → `admin-private/{adminId}`; `ADMIN_SUBDIR = 'admin-private'`. `SUBDIR_PATTERN` diperluas menjadi `^[a-z0-9][a-z0-9_-]{0,63}(\/[a-z0-9][a-z0-9_-]{0,63}){0,2}$` + batas 64 karakter (sesuai kolom `encrypted_files.storage_dir`). Tetap tidak ada titik, jadi `..`/path absolut mustahil lolos.
+    - **Endpoint baru (semua `requireAdmin()`):**
+      | Method | Endpoint | Fungsi |
+      |---|---|---|
+      | POST | `/admin/storage/upload` | multipart field `file`, maks 20 MB (`FileEncryptionService::MAX_FILE_SIZE` sekarang `public`) |
+      | GET | `/admin/storage/list` | metadata file milik admin (`WHERE user_id = ? AND storage_dir LIKE 'admin-private/%'`) |
+      | GET | `/admin/storage/{id}/download` | dekripsi + kirim isi asli (`Content-Disposition: attachment`, `nosniff`, `no-store`) |
+      | GET | `/admin/storage/{id}/info` | metadata detail tanpa dekripsi |
+      | DELETE | `/admin/storage/{id}` | hapus disk + baris DB |
+    - **File baru:** `backend/api/admin/storage/{upload,list,download,delete,info}.php`; routing di `backend/index.php` (grup `// ── Admin Private Storage`). Method salah → 405.
+    - **Service:** `FileEncryptionService` dapat `adminStorageDir()`, `metadataById()`, `deleteById()`, dan parameter opsional `$subdirPrefix` di `decryptById()`/`metadataById()`/`deleteById()` supaya file kategori lain milik admin yang sama (mis. `candidate-photos` atau voice message) tidak bisa diunduh/dihapus lewat endpoint ini. `deleteById()` menolak `stored_path` yang tidak cocok pola nama acak dan tetap menghapus baris DB kalau file sudah hilang dari disk.
+    - **Integritas:** SHA-256 diverifikasi sebelum dekripsi, lalu AEAD (Poly1305) memvalidasi ciphertext; file yang diubah manual → 422 "Integritas file gagal". Ukuran plaintext juga dicocokkan dengan `file_size` di DB.
+    - **Folder:** `private/admin-private` didaftarkan di `docker/entrypoint.sh`, `frontend/src-tauri/src/lib.rs`, dan `docs/deploy/deploy.md`. Subfolder per admin dibuat otomatis oleh service (`mkdir 0700`).
+    - **Test:** `backend/tests/test_admin_private_storage.php` — upload (via service) → cek folder & ciphertext bukan plaintext → decrypt cocok → tamper ditolak → delete menghapus disk + DB. Jalankan `php backend/tests/test_admin_private_storage.php`.
+
+40. **Safe Zone: navbar diganti + Penyimpanan File (drag & drop) + kuota 50 MB** (29 Nov 2026) - Menindaklanjuti issue #76 dari sisi UI.
+    - **Navbar:** link `Pesan Terenkripsi` (`/pesan-terenkripsi`, ikon `MessageCircle`) di `App.jsx` diganti menjadi **Safe Zone** (`/safe-zone`, ikon `ShieldCheck`). URL lama tetap hidup sebagai redirect yang **membawa query string** (`SafeZoneRedirect`), dan `/pesan-suara` kini mengarah ke `/safe-zone?tab=komunikasi&sub=suara`.
+    - **Halaman `EncryptedMessagesPage`** sekarang punya 2 tingkat tab:
+      - Tab utama (`?tab=`): **Komunikasi Terenkripsi** dan **Penyimpanan File** (hanya admin — endpoint storage dibungkus `requireAdmin()`).
+      - Sub-tab di dalam komunikasi (`?sub=`): **Pesan Teks** & **Pesan Suara** (admin).
+      - `normalizeParams()` memetakan nilai lama `?tab=teks|suara` ke `?tab=komunikasi&sub=…` dan memaksa nilai default saat user tidak berhak (voter tidak bisa `?tab=file`, non-admin tidak bisa `?sub=suara`).
+    - **`AdminStoragePanel.jsx` + `.css`** (baru): area **drag & drop** (klik juga membuka file picker, multi-file), bar **kuota**, daftar berupa **list sederhana** (ikon tipe, nama, ukuran, tanggal, tombol unduh/hapus), **pencarian** (filter nama/tipe), refresh, dan alert sukses/error. Unduh memakai fetch + object URL (karena endpoint butuh header `Authorization`), hapus pakai `confirm()`.
+    - **Kuota 50 MB per akun admin:** `FileEncryptionService::ADMIN_STORAGE_QUOTA` (50*1024*1024) + `adminStorageUsage($adminId)` → `SUM(file_size)` baris `storage_dir LIKE 'admin-private/%'`. `upload.php` menolak dengan **413** + pesan "Kuota penyimpanan tidak cukup …" bila file melebihi sisa, dan `list.php`/respons upload mengembalikan `usage {used, quota, remaining, files}`.
+    - **Batas upload PHP:** default `upload_max_filesize=2M`/`post_max_size=8M` memotong request sebelum sampai ke kode → ditambahkan `-d upload_max_filesize=25M -d post_max_size=25M` pada spawn Tauri (`lib.rs`), `npm run dev:backend`, dan perintah `php -S` di `ClientConfigPage`/`docs`. `upload.php` juga memberi pesan 413 yang jelas kalau `post_max_size` tetap kecil (deteksi `CONTENT_LENGTH` vs `ini_get`). Docker sudah 25M/30M lewat `docker/php.ini`.
+    - **Test:** `backend/tests/test_admin_private_storage.php` (service) + skrip E2E HTTP sementara yang memverifikasi 413 saat sisa kuota kurang, 201 saat muat, `usage` ikut berubah, list mengembalikan usage, dan 403 untuk non-admin.

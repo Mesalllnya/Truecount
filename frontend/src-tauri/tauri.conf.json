@@ -1,5 +1,5 @@
 {
-  "$schema": "../node_modules/@tauri-apps/cli/schema.json",
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "TrueCount",
   "version": "0.2.0",
   "identifier": "com.truecount.desktop",
@@ -26,7 +26,8 @@
         "fullscreen": false,
         "center": true,
         "hiddenTitle": false,
-        "decorations": true
+        "decorations": true,
+        "dragDropEnabled": false
       }
     ],
     "security": {

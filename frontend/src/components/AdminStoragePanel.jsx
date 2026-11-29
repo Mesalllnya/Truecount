@@ -201,7 +201,12 @@ export default function AdminStoragePanel() {
   async function uploadFiles(fileList) {
     const incoming = Array.from(fileList || [])
 
-    if (!incoming.length || uploading) return
+    if (!incoming.length) return
+
+    if (uploading) {
+      pushToast('info', 'Masih ada upload yang berjalan — tunggu sebentar.')
+      return
+    }
 
     setError('')
 
@@ -364,7 +369,15 @@ export default function AdminStoragePanel() {
     event.preventDefault()
     dragDepth.current = 0
     setDragging(false)
-    uploadFiles(event.dataTransfer?.files)
+
+    const dropped = event.dataTransfer?.files
+
+    if (!dropped || dropped.length === 0) {
+      pushToast('info', 'Tidak ada file yang terdeteksi. Seret file (bukan teks/tautan).')
+      return
+    }
+
+    uploadFiles(dropped)
   }
 
   function handleDragEnter(event) {

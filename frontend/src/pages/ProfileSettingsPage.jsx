@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
-import { useUsbToken, fetchUsbCredentials, revokeUsbCredential, updateUsbLabel, listUsbDrives, createTokenFile, startUsbRegister, verifyUsbRegister } from '../hooks/useUsbToken'
+import { fetchUsbCredentials, revokeUsbCredential, updateUsbLabel, listUsbDrives, createTokenFile } from '../hooks/useUsbToken'
+import { useUsbRegisterFlow } from '../hooks/useUsbRegisterFlow'
 import { useChangePassword } from '../hooks/useAuth'
 import { useWebAuthnRegister, useWebAuthnList, useWebAuthnRevoke, isPlatformAuthenticatorAvailable } from '../hooks/useAuth'
 import { getRpId, base64urlEncode, base64urlDecode } from '../utils/webauthn'
@@ -256,32 +257,15 @@ export default function ProfileSettingsPage() {
   }
 
   /* ── USB Token ── */
-  const {
-    detectedTokens,
-    decryptPrivateKey,
-    importPrivateKey,
-    signChallenge,
-    base64urlToBytes,
-    bytesToBase64url,
-    isDecrypting,
-    error: usbHookError,
-    scanForTokens,
-    clearPending,
-  } = useUsbToken()
-
   const [usbCredentials, setUsbCredentials] = useState([])
   const [usbLoading, setUsbLoading] = useState(true)
   const [usbListError, setUsbListError] = useState('')
 
-  // Register flow state
+  // Register flow state — logika (deteksi drive, auto-provision, sign, submit)
+  // tinggal di useUsbRegisterFlow, modal di bawah hanya memetakannya ke UI.
   const [showUsbRegister, setShowUsbRegister] = useState(false)
-  const [usbRegisterStep, setUsbRegisterStep] = useState('idle')
-  const [usbRegisterError, setUsbRegisterError] = useState('')
-  const [usbChallengeData, setUsbChallengeData] = useState(null)
-  const [usbPin, setUsbPin] = useState('')
-  const [usbLabel, setUsbLabel] = useState('')
-  const [selectedUsbDrive, setSelectedUsbDrive] = useState('')
   const [usbPinShow, setUsbPinShow] = useState(false)
+  const [usbPinConfirmShow, setUsbPinConfirmShow] = useState(false)
 
   // Create token flow state
   const [showUsbCreate, setShowUsbCreate] = useState(false)
@@ -318,6 +302,9 @@ export default function ProfileSettingsPage() {
 
   useEffect(() => { loadUsbCredentials() }, [loadUsbCredentials])
 
+  // Flow registrasi USB (auto-provision). onDone dipanggil saat server sukses.
+  const usbRegister = useUsbRegisterFlow({ onDone: loadUsbCredentials })
+
   // Polling drive saat modal buat token terbuka
   useEffect(() => {
     if (!showUsbCreate) return
@@ -331,132 +318,16 @@ export default function ProfileSettingsPage() {
     return () => { cancelled = true; window.clearInterval(intervalId) }
   }, [showUsbCreate])
 
-  // Auto-select drive saat USB terdeteksi di flow register
-  useEffect(() => {
-    if (usbRegisterStep === 'waiting-usb' && detectedTokens.length > 0) {
-      setSelectedUsbDrive(detectedTokens[0].drive)
-      setUsbRegisterStep('waiting-pin')
-    }
-  }, [detectedTokens, usbRegisterStep])
-
-  // Polling aktif saat menunggu USB
-  useEffect(() => {
-    if (usbRegisterStep !== 'waiting-usb') return
-    let cancelled = false
-    const poll = async () => {
-      const tokens = await scanForTokens()
-      if (!cancelled && tokens.length > 0) {
-        showToast(`USB terdeteksi di ${tokens[0].drive}`, 'check')
-        setSelectedUsbDrive(tokens[0].drive)
-        setUsbRegisterStep('waiting-pin')
-      }
-    }
-    poll()
-    const intervalId = window.setInterval(poll, 2000)
-    return () => { cancelled = true; window.clearInterval(intervalId) }
-  }, [usbRegisterStep, scanForTokens, showToast])
-
-  // Deteksi USB dicabut
-  useEffect(() => {
-    if (usbRegisterStep !== 'waiting-pin' && usbRegisterStep !== 'signing') return
-    let cancelled = false
-    const poll = async () => {
-      const tokens = await scanForTokens()
-      if (!cancelled) {
-        const masihAda = tokens.some(t => t.drive === selectedUsbDrive)
-        if (!masihAda) {
-          showToast('USB dicabut. Colokkan kembali untuk melanjutkan.', 'alert')
-          setSelectedUsbDrive('')
-          setUsbPin('')
-          setUsbRegisterError('USB dicabut. Colokkan kembali untuk melanjutkan.')
-          setUsbRegisterStep('waiting-usb')
-        }
-      }
-    }
-    const intervalId = window.setInterval(poll, 2000)
-    return () => { cancelled = true; window.clearInterval(intervalId) }
-  }, [usbRegisterStep, selectedUsbDrive, scanForTokens, showToast])
-
   /* ── USB Register Flow ── */
-  const handleStartUsbRegister = async () => {
+  const handleStartUsbRegister = () => {
     setShowUsbCreate(false)
     setShowUsbRegister(true)
-    setUsbRegisterStep('idle')
-    setUsbRegisterError('')
-    setUsbPin('')
-    setUsbLabel('')
-    setSelectedUsbDrive('')
-    setUsbChallengeData(null)
-
-    const data = await startUsbRegister()
-    if (!data) {
-      setUsbRegisterStep('error')
-      setUsbRegisterError('Gagal memulai registrasi. Coba lagi.')
-      return
-    }
-    setUsbChallengeData(data)
-    setUsbRegisterStep('waiting-usb')
-  }
-
-  const handleSubmitUsbPin = async () => {
-    if (!selectedUsbDrive || !usbPin || !usbChallengeData) return
-    setUsbRegisterStep('signing')
-    setUsbRegisterError('')
-
-    try {
-      const decryptResult = await decryptPrivateKey(selectedUsbDrive, usbPin)
-      if (!decryptResult) {
-        const msg = usbHookError || ''
-        if (msg.includes('not found') || msg.includes('tidak ditemukan') || msg.includes('Read file')) {
-          showToast('USB dicabut. Colokkan kembali untuk melanjutkan.', 'alert')
-          setSelectedUsbDrive('')
-          setUsbPin('')
-          setUsbRegisterStep('waiting-usb')
-          setUsbRegisterError('USB dicabut. Colokkan kembali untuk melanjutkan.')
-        } else {
-          setUsbRegisterStep('error')
-          setUsbRegisterError(msg || 'Gagal mendekripsi. PIN salah?')
-        }
-        return
-      }
-
-      const privateKey = await importPrivateKey(decryptResult.private_key_jwk)
-      const challengeBytes = base64urlToBytes(usbChallengeData.challenge)
-      const signature = await signChallenge(privateKey, challengeBytes)
-      const signatureB64 = bytesToBase64url(signature)
-
-      const result = await verifyUsbRegister(
-        usbChallengeData.challenge_id,
-        signatureB64,
-        decryptResult.public_key_spki,
-        usbLabel || undefined
-      )
-
-      if (!result) {
-        setUsbRegisterStep('error')
-        setUsbRegisterError('Verifikasi gagal di server.')
-        return
-      }
-
-      setUsbRegisterStep('done')
-      setUsbPin('')
-      showToast('USB token berhasil didaftarkan!', 'check')
-      loadUsbCredentials()
-    } catch (err) {
-      setUsbRegisterStep('error')
-      setUsbRegisterError(err?.message || 'Terjadi kesalahan.')
-    }
+    usbRegister.start()
   }
 
   const handleCloseUsbRegister = () => {
     setShowUsbRegister(false)
-    setUsbRegisterStep('idle')
-    setUsbRegisterError('')
-    setUsbPin('')
-    setUsbLabel('')
-    setSelectedUsbDrive('')
-    setUsbChallengeData(null)
-    clearPending()
+    usbRegister.close()
   }
 
   /* ── USB Create Token Flow ── */
@@ -913,196 +784,6 @@ export default function ProfileSettingsPage() {
                 </button>
               </div>
 
-              {/* Create Token Modal */}
-              {showUsbCreate && (
-                <div className="usb-modal-overlay" onClick={handleCloseUsbCreate}>
-                  <div className="usb-modal" onClick={e => e.stopPropagation()}>
-                    <h3>Buat Token Baru di USB</h3>
-
-                    {usbCreateStep === 'select-drive' && (
-                      <div className="usb-create-form">
-                        <div className="form-field">
-                          <label htmlFor="usb-create-drive">Pilih drive USB</label>
-                          <select
-                            id="usb-create-drive"
-                            value={usbCreateDrive}
-                            onChange={e => setUsbCreateDrive(e.target.value)}
-                          >
-                            <option value="">-- Pilih flashdisk --</option>
-                            {usbDrives.map(d => (
-                              <option key={d.drive} value={d.drive}>
-                                {d.drive}{d.has_token ? ' (sudah ada token)' : ''}
-                              </option>
-                            ))}
-                          </select>
-                          {usbDrives.length === 0 && (
-                            <span className="field-hint">Tidak ada flashdisk terdeteksi. Colokkan flashdisk lalu tunggu ±2 detik.</span>
-                          )}
-                          {(() => {
-                            const sel = usbDrives.find(d => d.drive === usbCreateDrive)
-                            return sel?.has_token ? (
-                              <div className="overwrite-warning" role="alert">
-                                Peringatan: Flashdisk ini <strong>sudah berisi token</strong>. Membuat token baru akan{' '}
-                                <strong>menimpa token lama</strong> dan token lama tidak bisa dipakai lagi.
-                                <label className="overwrite-confirm">
-                                  <input
-                                    type="checkbox"
-                                    checked={usbOverwriteConfirm}
-                                    onChange={e => setUsbOverwriteConfirm(e.target.checked)}
-                                  />
-                                  Saya paham, timpa token lama
-                                </label>
-                              </div>
-                            ) : null
-                          })()}
-                        </div>
-                        <div className="form-field">
-                          <label htmlFor="usb-create-pin">PIN MFA baru</label>
-                          <input
-                            id="usb-create-pin"
-                            type="password"
-                            value={usbCreatePin}
-                            onChange={e => setUsbCreatePin(e.target.value)}
-                            placeholder="Minimal 4 karakter"
-                          />
-                        </div>
-                        <div className="form-field">
-                          <label htmlFor="usb-create-pin-confirm">Ulangi PIN</label>
-                          <input
-                            id="usb-create-pin-confirm"
-                            type="password"
-                            value={usbCreatePinConfirm}
-                            onChange={e => setUsbCreatePinConfirm(e.target.value)}
-                            placeholder="Ketik ulang PIN"
-                          />
-                        </div>
-                        {usbCreateError && <p className="form-error" role="alert">{usbCreateError}</p>}
-                        <div className="form-actions">
-                          <button className="btn btn-primary" onClick={handleSubmitUsbCreate}>
-                            Buat Token
-                          </button>
-                          <button className="btn btn-secondary" onClick={handleCloseUsbCreate}>Batal</button>
-                        </div>
-                        <p className="field-hint">
-                          Membuat file token TIDAK otomatis mendaftarkannya. Setelah dibuat,
-                          gunakan tombol <strong>"Daftarkan USB Baru"</strong> untuk mengikatnya ke akun ini.
-                        </p>
-                      </div>
-                    )}
-
-                    {usbCreateStep === 'creating' && <p className="wa-list-note">⏳ Membuat token…</p>}
-
-                    {usbCreateStep === 'done' && (
-                      <div className="success-state">
-                        <p className="success-icon">✓</p>
-                        <p><strong>Token berhasil dibuat di flashdisk!</strong></p>
-                        <p className="field-hint">Credential ID: <code>{usbCreatedCredentialId.slice(0, 20)}…</code></p>
-                        <p className="field-hint">Simpan PIN baik-baik. Sekarang daftarkan dengan tombol <strong>"Daftarkan USB Baru"</strong>.</p>
-                        <button className="btn btn-primary" onClick={handleCloseUsbCreate}>Tutup</button>
-                      </div>
-                    )}
-
-                    {usbCreateStep === 'error' && (
-                      <div className="error-state">
-                        <p>{usbCreateError}</p>
-                        <div className="form-actions">
-                          <button className="btn btn-secondary" onClick={() => { setUsbCreateStep('select-drive'); setUsbCreateError('') }}>
-                            Coba Lagi
-                          </button>
-                          <button className="btn btn-secondary" onClick={handleCloseUsbCreate}>Tutup</button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* Register USB Modal */}
-              {showUsbRegister && (
-                <div className="usb-modal-overlay" onClick={handleCloseUsbRegister}>
-                  <div className="usb-modal" onClick={e => e.stopPropagation()}>
-                    <h3>Daftarkan USB Token Baru</h3>
-
-                    {usbRegisterStep === 'idle' && <p className="wa-list-note">Menyiapkan challenge…</p>}
-
-                    {usbRegisterStep === 'waiting-usb' && (
-                      <div className="register-step">
-                        <p className="step-icon">•</p>
-                        <p><strong>Colokkan USB token</strong> yang ingin didaftarkan.</p>
-                        <p className="step-sub">Sistem akan mendeteksi otomatis dalam 2 detik.</p>
-                        {detectedTokens.length > 0 && (
-                          <p className="step-detected">Terdeteksi: {detectedTokens[0].drive}</p>
-                        )}
-                        {usbRegisterError && (
-                          <p className="step-removed">{usbRegisterError}</p>
-                        )}
-                      </div>
-                    )}
-
-                    {(usbRegisterStep === 'waiting-pin' || usbRegisterStep === 'signing') && (
-                      <div className="register-form">
-                        <div className="form-field">
-                          <label htmlFor="usb-pin">PIN / Password MFA</label>
-                          <input
-                            id="usb-pin"
-                            type="password"
-                            value={usbPin}
-                            onChange={e => setUsbPin(e.target.value)}
-                            placeholder="Masukkan PIN untuk dekripsi"
-                            autoFocus
-                            disabled={usbRegisterStep === 'signing'}
-                          />
-                        </div>
-                        <div className="form-field">
-                          <label htmlFor="usb-label">Label (opsional)</label>
-                          <input
-                            id="usb-label"
-                            type="text"
-                            value={usbLabel}
-                            onChange={e => setUsbLabel(e.target.value)}
-                            placeholder="contoh: USB Kantor"
-                            disabled={usbRegisterStep === 'signing'}
-                          />
-                        </div>
-                        <div className="form-actions">
-                          <button
-                            className="btn btn-primary"
-                            onClick={handleSubmitUsbPin}
-                            disabled={!usbPin || usbRegisterStep === 'signing'}
-                          >
-                            {usbRegisterStep === 'signing' ? '⏳ Memproses…' : (
-                              <>
-                                <Icon name="lock" />
-                                Daftarkan Token
-                              </>
-                            )}
-                          </button>
-                          <button className="btn btn-secondary" onClick={handleCloseUsbRegister}>Batal</button>
-                        </div>
-                      </div>
-                    )}
-
-                    {usbRegisterStep === 'done' && (
-                      <div className="success-state">
-                        <p className="success-icon">✓</p>
-                        <p><strong>USB token berhasil didaftarkan!</strong></p>
-                        <button className="btn btn-primary" onClick={handleCloseUsbRegister}>Tutup</button>
-                      </div>
-                    )}
-
-                    {usbRegisterStep === 'error' && (
-                      <div className="error-state">
-                        <p>{usbRegisterError}</p>
-                        <div className="form-actions">
-                          <button className="btn btn-secondary" onClick={handleStartUsbRegister}>Coba Lagi</button>
-                          <button className="btn btn-secondary" onClick={handleCloseUsbRegister}>Tutup</button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-
               {usbListError && <p className="form-error" role="alert">{usbListError}</p>}
 
               {/* USB Token List */}
@@ -1444,10 +1125,13 @@ export default function ProfileSettingsPage() {
                 <Icon name="usb" />
               </div>
               <h2 id="usb-reg-modal-title">Daftarkan USB Token Baru</h2>
-              <p className="modal-subtitle">Colokkan flashdisk yang sudah berisi token, masukkan PIN, dan ikat ke akun ini.</p>
+              <p className="modal-subtitle">
+                Colokkan flashdisk — kalau masih kosong, token akan dibuatkan otomatis
+                lalu langsung diikat ke akun ini.
+              </p>
             </div>
 
-            {usbRegisterStep === 'idle' && (
+            {usbRegister.step === 'idle' && (
               <div className="modal-body">
                 <div className="wa-step-waiting">
                   <div className="wa-spinner"></div>
@@ -1457,92 +1141,155 @@ export default function ProfileSettingsPage() {
               </div>
             )}
 
-            {usbRegisterStep === 'waiting-usb' && (
+            {usbRegister.step === 'waiting-usb' && (
               <div className="modal-body">
                 <div className="usb-waiting-card">
                   <div className="usb-waiting-icon">
-                    {detectedTokens.length > 0 ? (
+                    {usbRegister.physicalDrives.length > 0 ? (
                       <span className="usb-detected-pulse">•</span>
                     ) : (
                       <Icon name="usb" className="usb-pulse" />
                     )}
                   </div>
-                  <h3>{detectedTokens.length > 0 ? 'USB Terdeteksi!' : 'Menunggu USB…'}</h3>
-                  <p>{detectedTokens.length > 0
-                    ? `Terdeteksi di <strong>${detectedTokens[0].drive}</strong>. Lanjutkan ke langkah berikutnya.`
-                    : 'Colokkan flashdisk yang berisi token. Sistem akan mendeteksi otomatis dalam 2 detik.'}</p>
-                  {detectedTokens.length > 0 && (
-                    <div className="usb-drive-badge">
-                      <Icon name="usb" /> {detectedTokens[0].drive}
-                    </div>
+                  <h3>{usbRegister.physicalDrives.length > 0 ? 'USB Terdeteksi!' : 'Menunggu USB…'}</h3>
+                  <p>
+                    Colokkan flashdisk. Sistem mendeteksi otomatis dalam 2 detik —
+                    flashdisk kosong akan dibuatkan token langsung di langkah berikutnya.
+                  </p>
+
+                  {usbRegister.physicalDrives.length > 1 && (
+                    <>
+                      <p className="field-hint">Lebih dari satu flashdisk terdeteksi — pilih yang akan dipakai:</p>
+                      <div className="drive-list" role="listbox" aria-label="Drive USB terdeteksi">
+                        {usbRegister.physicalDrives.map(d => (
+                          <button
+                            key={d.drive}
+                            type="button"
+                            className={`drive-option ${d.has_token ? 'drive-option--has-token' : ''}`}
+                            onClick={() => usbRegister.chooseDrive(d.drive)}
+                            role="option"
+                            aria-selected={usbRegister.selectedDrive === d.drive}
+                          >
+                            <span className="drive-letter">{d.drive}</span>
+                            <span className="drive-desc">
+                              {d.has_token ? 'Sudah berisi token' : 'Kosong — akan dibuatkan token'}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </>
                   )}
-                  {usbRegisterError && (
-                    <div className="form-error inline-error">{usbRegisterError}</div>
+
+                  {usbRegister.error && (
+                    <div className="form-error inline-error">{usbRegister.error}</div>
                   )}
                 </div>
               </div>
             )}
 
-            {(usbRegisterStep === 'waiting-pin' || usbRegisterStep === 'signing') && (
+            {(usbRegister.step === 'enter-pin' || usbRegister.step === 'create-pin' || usbRegister.step === 'signing') && (
               <div className="modal-body">
+                <div className="usb-drive-badge">
+                  <Icon name="usb" /> {usbRegister.selectedDrive}
+                  <span className="field-hint">
+                    {usbRegister.hasToken ? 'Sudah berisi token' : 'Flashdisk kosong — token baru akan dibuat'}
+                  </span>
+                </div>
+
                 <div className="form-field">
-                  <label htmlFor="usb-pin">PIN / Password MFA</label>
+                  <label htmlFor="usb-pin">
+                    {usbRegister.hasToken ? 'PIN / Password MFA' : 'Buat PIN MFA baru'}
+                  </label>
                   <div className="password-input-wrapper">
                     <input
                       id="usb-pin"
                       type="password"
-                      value={usbPin}
-                      onChange={e => setUsbPin(e.target.value)}
-                      placeholder="Masukkan PIN untuk dekripsi token"
+                      value={usbRegister.pin}
+                      onChange={e => usbRegister.setPin(e.target.value)}
+                      placeholder={usbRegister.hasToken ? 'Masukkan PIN untuk dekripsi token' : 'Minimal 4 karakter'}
                       autoFocus
-                      disabled={usbRegisterStep === 'signing'}
+                      disabled={usbRegister.isSigning}
                     />
                     <button
                       type="button"
                       className="password-toggle"
                       onClick={() => setUsbPinShow(p => !p)}
                       aria-label="Toggle PIN visibility"
-                      disabled={usbRegisterStep === 'signing'}
+                      disabled={usbRegister.isSigning}
                     >
                       {usbPinShow ? <Icon name="eye-off" size={16} /> : <Icon name="eye" size={16} />}
                     </button>
                   </div>
                 </div>
 
+                {!usbRegister.hasToken && (
+                  <div className="form-field">
+                    <label htmlFor="usb-pin-confirm">Ulangi PIN</label>
+                    <div className="password-input-wrapper">
+                      <input
+                        id="usb-pin-confirm"
+                        type="password"
+                        value={usbRegister.pinConfirm}
+                        onChange={e => usbRegister.setPinConfirm(e.target.value)}
+                        placeholder="Ketik ulang PIN"
+                        disabled={usbRegister.isSigning}
+                      />
+                      <button
+                        type="button"
+                        className="password-toggle"
+                        onClick={() => setUsbPinConfirmShow(p => !p)}
+                        aria-label="Toggle PIN visibility"
+                        disabled={usbRegister.isSigning}
+                      >
+                        {usbPinConfirmShow ? <Icon name="eye-off" size={16} /> : <Icon name="eye" size={16} />}
+                      </button>
+                    </div>
+                    <p className="modal-hint">
+                      <Icon name="info" size={16} />
+                      File token akan ditulis ke flashdisk lalu langsung didaftarkan.
+                      Simpan PIN ini — tanpa PIN, token tidak bisa dipakai.
+                    </p>
+                  </div>
+                )}
+
                 <div className="form-field">
                   <label htmlFor="usb-label">Label Token (opsional)</label>
                   <input
                     id="usb-label"
                     type="text"
-                    value={usbLabel}
-                    onChange={e => setUsbLabel(e.target.value)}
+                    value={usbRegister.label}
+                    onChange={e => usbRegister.setLabel(e.target.value)}
                     placeholder="contoh: USB Kantor, USB Pribadi"
-                    disabled={usbRegisterStep === 'signing'}
+                    disabled={usbRegister.isSigning}
                   />
                 </div>
+
+                {usbRegister.error && (
+                  <div className="form-error inline-error" role="alert">{usbRegister.error}</div>
+                )}
 
                 <div className="form-actions">
                   <button
                     className="btn btn-primary btn-full"
-                    onClick={handleSubmitUsbPin}
-                    disabled={!usbPin || usbRegisterStep === 'signing'}
+                    onClick={usbRegister.submit}
+                    disabled={!usbRegister.pin || usbRegister.isSigning}
                   >
                     <span className="btn-loader" aria-hidden="true">
-                      {usbRegisterStep === 'signing' && <span className="spinner-sm"></span>}
+                      {usbRegister.isSigning && <span className="spinner-sm"></span>}
                     </span>
-                    {usbRegisterStep === 'signing' ? 'Memproses…' : (
+                    {usbRegister.isSigning ? 'Memproses…' : (
                       <>
                         <Icon name="lock" />
-                        Daftarkan Token
+                        {usbRegister.hasToken ? 'Daftarkan Token' : 'Buat & Daftarkan Token'}
                       </>
                     )}
                   </button>
-                  <button className="btn btn-secondary btn-full" onClick={handleCloseUsbRegister} disabled={usbRegisterStep === 'signing'}>Batal</button>
+                  <button className="btn btn-secondary btn-full" onClick={handleCloseUsbRegister} disabled={usbRegister.isSigning}>Batal</button>
                 </div>
               </div>
             )}
 
-            {usbRegisterStep === 'done' && (
+            {usbRegister.step === 'done' && (
               <div className="modal-body modal-success">
                 <div className="success-checkmark">
                   <svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="25" fill="none"/><path d="M14 27l8 8 16-16" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round"/></svg>
@@ -1553,13 +1300,13 @@ export default function ProfileSettingsPage() {
               </div>
             )}
 
-            {usbRegisterStep === 'error' && (
+            {usbRegister.step === 'error' && (
               <div className="modal-body modal-error">
                 <div className="error-icon">
                   <svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="25" fill="none"/><path d="M16 16l20 20M36 16l-20 20" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round"/></svg>
                 </div>
                 <h3>Registrasi Gagal</h3>
-                <p>{usbRegisterError || 'Terjadi kesalahan saat mendaftarkan token.'}</p>
+                <p>{usbRegister.error || 'Terjadi kesalahan saat mendaftarkan token.'}</p>
                 <div className="form-actions">
                   <button className="btn btn-primary" onClick={handleStartUsbRegister}>Coba Lagi</button>
                   <button className="btn btn-secondary" onClick={handleCloseUsbRegister}>Tutup</button>

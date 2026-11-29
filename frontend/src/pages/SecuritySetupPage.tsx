@@ -1,7 +1,7 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useWebAuthnRegister } from '../hooks/useWebAuthn';
-import { useUsbToken, createTokenFile, listUsbDrives, startUsbRegister, verifyUsbRegister } from '../hooks/useUsbToken';
+import { useUsbRegisterFlow } from '../hooks/useUsbRegisterFlow';
 import { useAuth } from '../hooks/useAuthSession';
 import navLogoLight from '/logo/TrueCount_navLogo_lightmode.svg';
 import './AuthPage.css';
@@ -91,10 +91,6 @@ export default function SecuritySetupPage() {
   // ── State ─────────────────────────────────────────────────────
   const [activeStep, setActiveStep] = useState<'choose' | 'webauthn' | 'dongle' | 'complete'>('choose');
   const [webauthnName, setWebauthnName] = useState('');
-  const [donglePin, setDonglePin] = useState('');
-  const [dongleConfirmPin, setDongleConfirmPin] = useState('');
-  const [selectedDrive, setSelectedDrive] = useState('');
-  const [availableDrives, setAvailableDrives] = useState<Array<{ drive: string; has_token: boolean }>>([]);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -107,54 +103,34 @@ export default function SecuritySetupPage() {
     clearError: clearWebAuthnError,
   } = useWebAuthnRegister();
 
-  // ── USB Token Hook ───────────────────────────────────────────
-  const {
-    scanForTokens,
-    decryptPrivateKey,
-    importPrivateKey,
-    signChallenge,
-    generateChallenge,
-    isDecrypting: usbDecrypting,
-    error: usbHookError,
-  } = useUsbToken();
+  // ── USB Register Flow (auto-provision) ───────────────────────
+  // Deteksi drive, pembuatan token untuk flashdisk kosong, signing, dan
+  // submit ke server semuanya ditangani hook ini. onDone dipanggil dari
+  // dalam event handler submit, jadi aman untuk setState + timer.
+  const usbRegister = useUsbRegisterFlow({
+    onDone: () => {
+      setSuccess('Dongle keamanan berhasil dikonfigurasi!');
+      window.setTimeout(() => setStep('complete'), 1500);
+    },
+  });
 
   // ── Kamera TIDAK diaktifkan di halaman ini ───────────────────
   // Sesuai kebijakan: kamera hanya boleh nyala di halaman Masuk (/masuk).
   // Registrasi Windows Hello tidak memerlukan stream kamera — verifikasi
   // biometrik ditangani langsung oleh Windows Hello (WebAuthn).
 
-  // ── Dongle State ─────────────────────────────────────────────
-  const [dongleStep, setDongleStep] = useState<'select-drive' | 'enter-pin' | 'registering' | 'done'>('select-drive');
-  const [dongleRegisterData, setDongleRegisterData] = useState<{ challenge_id: number; challenge: string } | null>(null);
-
-  // ── Load available drives on mount ───────────────────────────
+  // ── Mulai/hentikan flow dongle mengikut langkah aktif ────────
   useEffect(() => {
-    let cancelled = false;
-    const loadDrives = async () => {
-      const drives = await listUsbDrives();
-      if (!cancelled) setAvailableDrives(drives);
-    };
-    loadDrives();
-    return () => { cancelled = true; };
-  }, []);
-
-  // ── Auto-detect USB token for registration ───────────────────
-  useEffect(() => {
-    if (activeStep !== 'dongle' || dongleStep !== 'select-drive') return;
-    let cancelled = false;
-    const poll = async () => {
-      const tokens = await scanForTokens();
-      if (!cancelled && tokens.length > 0) {
-        const validToken = tokens.find(t => t.is_valid !== false);
-        if (validToken) {
-          setSelectedDrive(validToken.drive);
-        }
-      }
-    };
-    poll();
-    const intervalId = window.setInterval(poll, 2000);
-    return () => { cancelled = true; window.clearInterval(intervalId); };
-  }, [activeStep, dongleStep, scanForTokens]);
+    if (activeStep === 'dongle' && usbRegister.step === 'idle') {
+      usbRegister.start();
+    }
+    if (activeStep !== 'dongle' && usbRegister.step !== 'idle') {
+      usbRegister.close();
+    }
+    // usbRegister.start/close stabil (useCallback) — bergantung pada seluruh
+    // objek usbRegister justru akan memicu loop, jadi sengaja tidak dimasukkan.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeStep]);
 
   // ── Handlers ──────────────────────────────────────────────────
   function handleBack() {
@@ -166,11 +142,7 @@ export default function SecuritySetupPage() {
       clearWebAuthnError();
     } else if (activeStep === 'dongle') {
       setActiveStep('choose');
-      setDongleStep('select-drive');
-      setDonglePin('');
-      setDongleConfirmPin('');
-      setSelectedDrive('');
-      setDongleRegisterData(null);
+      usbRegister.close();
       setError('');
     }
   }
@@ -208,78 +180,15 @@ export default function SecuritySetupPage() {
   };
 
   // ── Dongle Registration ──────────────────────────────────────
-  const handleDongleSelectDrive = (drive: string) => {
-    setSelectedDrive(drive);
-    setDongleStep('enter-pin');
+  // Alur (deteksi drive → buat token bila kosong → sign → submit) ditangani
+  // usbRegister. Di sini hanya memetakan hasilnya ke pesan/redirectTo halaman.
+  const handleDongleDrivePick = (drive: string) => {
+    usbRegister.chooseDrive(drive);
   };
 
-  const handleDongleStartRegister = async () => {
-    if (!selectedDrive) {
-      setError('Pilih drive USB terlebih dahulu');
-      return;
-    }
-    if (!donglePin || donglePin.length < 4) {
-      setError('PIN minimal 4 karakter');
-      return;
-    }
-    if (donglePin !== dongleConfirmPin) {
-      setError('Konfirmasi PIN tidak cocok');
-      return;
-    }
-
-    setDongleStep('registering');
+  const handleDongleSubmit = async () => {
     setError('');
-    setIsLoading(true);
-
-    try {
-      // 1. Get challenge from server
-      const startData = await startUsbRegister();
-      if (!startData) throw new Error('Gagal memulai registrasi dongle');
-      setDongleRegisterData(startData);
-
-      // 2. Create token file on USB
-      const tokenResult = await createTokenFile(selectedDrive, 0, donglePin); // user_id akan diisi server
-      if (!tokenResult) throw new Error('Gagal membuat file token di USB');
-
-      // 3. Decrypt private key to sign challenge
-      const decryptResult = await decryptPrivateKey(selectedDrive, donglePin);
-      if (!decryptResult) throw new Error(usbHookError || 'Gagal mendekripsi kunci privat');
-
-      // 4. Import and sign
-      const privateKey = await importPrivateKey(decryptResult.private_key_jwk);
-      const challengeBytes = generateChallenge(); // We'll use the one from server
-      // Actually use server challenge
-      const serverChallengeBytes = new Uint8Array(
-        atob(startData.challenge.replace(/-/g, '+').replace(/_/g, '/').padEnd(startData.challenge.length + (4 - (startData.challenge.length % 4)) % 4, '='))
-          .split('').map(c => c.charCodeAt(0))
-      );
-      const signature = await signChallenge(privateKey, serverChallengeBytes);
-
-      // 5. Convert signature to base64url
-      const signatureB64 = btoa(String.fromCharCode(...signature))
-        .replace(/\+/g, '-')
-        .replace(/\//g, '_')
-        .replace(/=/g, '');
-
-      // 6. Verify with server
-      const verifyResult = await verifyUsbRegister(
-        startData.challenge_id,
-        signatureB64,
-        decryptResult.public_key_spki,
-        `Dongle ${selectedDrive}`
-      );
-
-      if (!verifyResult) throw new Error('Verifikasi registrasi dongle gagal');
-
-      setSuccess('Dongle keamanan berhasil dikonfigurasi!');
-      setDongleStep('done');
-      setTimeout(() => setStep('complete'), 1500);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Registrasi dongle gagal');
-      setDongleStep('enter-pin');
-    } finally {
-      setIsLoading(false);
-    }
+    await usbRegister.submit();
   };
 
   // ── Complete & Navigate ──────────────────────────────────────
@@ -288,7 +197,7 @@ export default function SecuritySetupPage() {
   };
 
   // ── Render ────────────────────────────────────────────────────
-  const loadingAny = isLoading || webauthnLoading || usbDecrypting;
+  const loadingAny = isLoading || webauthnLoading || usbRegister.isSigning;
 
   return (
     <div className="auth-shell">
@@ -440,28 +349,33 @@ export default function SecuritySetupPage() {
         {/* ── Step: Dongle (hanya admin) ───────────────────────── */}
         {dongleAllowed && activeStep === 'dongle' && (
           <div className="dongle-setup">
-            {dongleStep === 'select-drive' && (
-              <>
-                <div className="dongle-drive-select">
-                  <h3>Pilih Drive USB</h3>
-                  <p>Colokkan dongle TrueCount ke port USB. Sistem akan mendeteksi drive yang tersedia.</p>
-                  
-                  {availableDrives.length === 0 ? (
-                    <div className="dongle-no-drives">
-                      <KeyIcon className="dongle-waiting-icon" />
-                      <p>Tidak ada drive USB terdeteksi</p>
-                      <span className="dongle-hint">Colokkan dongle dan tunggu beberapa detik…</span>
-                    </div>
-                  ) : (
+            {(usbRegister.step === 'idle' || usbRegister.step === 'waiting-usb') && (
+              <div className="dongle-drive-select">
+                <h3>{usbRegister.physicalDrives.length > 0 ? 'USB Terdeteksi' : 'Colokkan Dongle'}</h3>
+                <p>
+                  Colokkan dongle TrueCount ke port USB. Sistem mendeteksi otomatis
+                  dalam ±2 detik — flashdisk kosong akan dibuatkan token di langkah berikutnya.
+                </p>
+
+                {usbRegister.physicalDrives.length === 0 ? (
+                  <div className="dongle-no-drives">
+                    <KeyIcon className="dongle-waiting-icon" />
+                    <p>Menunggu drive USB…</p>
+                    <span className="dongle-hint">Colokkan dongle dan tunggu beberapa detik…</span>
+                  </div>
+                ) : usbRegister.physicalDrives.length > 1 ? (
+                  <>
+                    <p className="dongle-hint">Lebih dari satu flashdisk terdeteksi — pilih yang akan dipakai:</p>
                     <div className="drive-list" role="listbox" aria-label="Drive USB tersedia">
-                      {availableDrives.map((drive) => (
+                      {usbRegister.physicalDrives.map((drive) => (
                         <button
                           key={drive.drive}
                           type="button"
                           className={`drive-option ${drive.has_token ? 'drive-option--has-token' : ''}`}
-                          onClick={() => handleDongleSelectDrive(drive.drive)}
+                          onClick={() => handleDongleDrivePick(drive.drive)}
                           disabled={loadingAny}
                           role="option"
+                          aria-selected={usbRegister.selectedDrive === drive.drive}
                         >
                           <span className="drive-letter">{drive.drive}</span>
                           <span className="drive-desc">
@@ -469,95 +383,132 @@ export default function SecuritySetupPage() {
                               <>
                                 <CheckIcon className="drive-check-icon" /> Token terdeteksi
                               </>
-                            ) : 'Drive kosong'}
+                            ) : 'Kosong — akan dibuatkan token'}
                           </span>
                           <ChevronRightIcon />
                         </button>
                       ))}
                     </div>
-                  )}
-                </div>
+                  </>
+                ) : (
+                  <div className="dongle-no-drives">
+                    <KeyIcon className="dongle-waiting-icon" />
+                    <p>Sedang membuka {usbRegister.physicalDrives[0].drive}…</p>
+                  </div>
+                )}
 
-                <button
-                  type="button"
-                  className="btn-submit btn-submit--secondary"
-                  onClick={() => setDongleStep('enter-pin')}
-                  disabled={loadingAny}
-                >
-                  Lanjutkan Manual
-                </button>
-              </>
+                {usbRegister.error && <p className="field-error" role="alert"><AlertIcon />{usbRegister.error}</p>}
+              </div>
             )}
 
-            {(dongleStep === 'enter-pin' || dongleStep === 'registering') && (
-              <form onSubmit={e => { e.preventDefault(); handleDongleStartRegister(); }} noValidate>
+            {(usbRegister.step === 'enter-pin' || usbRegister.step === 'create-pin' || usbRegister.step === 'signing') && (
+              <form onSubmit={e => { e.preventDefault(); handleDongleSubmit(); }} noValidate>
                 <div className="field">
                   <label htmlFor="dongle-drive-input">Drive USB</label>
                   <input
                     id="dongle-drive-input"
                     type="text"
-                    value={selectedDrive || 'Belum dipilih'}
+                    value={usbRegister.selectedDrive || 'Belum dipilih'}
                     readOnly
                     disabled
                   />
+                  <p className="dongle-hint">
+                    {usbRegister.hasToken
+                      ? 'Flashdisk sudah berisi token — masukkan PIN yang sudah ada.'
+                      : 'Flashdisk kosong — token baru akan dibuat lalu langsung didaftarkan.'}
+                  </p>
                 </div>
 
                 <div className="field">
-                  <label htmlFor="dongle-pin">PIN Dongle</label>
+                  <label htmlFor="dongle-pin">{usbRegister.hasToken ? 'PIN Dongle' : 'Buat PIN Dongle'}</label>
                   <input
                     id="dongle-pin"
                     name="dongle-pin"
                     type="password"
                     autoComplete="new-password"
                     placeholder="Minimal 4 karakter"
-                    value={donglePin}
-                    onChange={e => { setDonglePin(e.target.value); setError(''); }}
+                    value={usbRegister.pin}
+                    onChange={e => { usbRegister.setPin(e.target.value); usbRegister.setError(''); }}
                     required
                     minLength={4}
-                    disabled={loadingAny || dongleStep === 'registering'}
+                    disabled={loadingAny}
                   />
                 </div>
+
+                {!usbRegister.hasToken && (
+                  <div className="field">
+                    <label htmlFor="dongle-confirm-pin">Konfirmasi PIN</label>
+                    <input
+                      id="dongle-confirm-pin"
+                      name="dongle-confirm-pin"
+                      type="password"
+                      autoComplete="new-password"
+                      placeholder="Ulangi PIN"
+                      value={usbRegister.pinConfirm}
+                      onChange={e => { usbRegister.setPinConfirm(e.target.value); usbRegister.setError(''); }}
+                      required
+                      disabled={loadingAny}
+                    />
+                    <p className="dongle-hint">
+                      Simpan PIN ini — tanpa PIN, file token di flashdisk tidak bisa dipakai.
+                    </p>
+                  </div>
+                )}
 
                 <div className="field">
-                  <label htmlFor="dongle-confirm-pin">Konfirmasi PIN</label>
+                  <label htmlFor="dongle-label">Label (opsional)</label>
                   <input
-                    id="dongle-confirm-pin"
-                    name="dongle-confirm-pin"
-                    type="password"
-                    autoComplete="new-password"
-                    placeholder="Ulangi PIN"
-                    value={dongleConfirmPin}
-                    onChange={e => { setDongleConfirmPin(e.target.value); setError(''); }}
-                    required
-                    disabled={loadingAny || dongleStep === 'registering'}
+                    id="dongle-label"
+                    name="dongle-label"
+                    type="text"
+                    placeholder="contoh: Dongle Kantor"
+                    value={usbRegister.label}
+                    onChange={e => usbRegister.setLabel(e.target.value)}
+                    disabled={loadingAny}
                   />
                 </div>
 
-                {error && <p className="field-error" role="alert"><AlertIcon />{error}</p>}
+                {(error || usbRegister.error) && (
+                  <p className="field-error" role="alert"><AlertIcon />{error || usbRegister.error}</p>
+                )}
 
                 <button
                   type="submit"
                   className="btn-submit btn-submit--dongle"
-                  disabled={loadingAny || dongleStep === 'registering' || !donglePin || donglePin !== dongleConfirmPin}
+                  disabled={loadingAny || !usbRegister.pin}
                 >
-                  {dongleStep === 'registering' ? (
+                  {usbRegister.isSigning ? (
                     <span className="btn-loading"><LoaderIcon />Mendaftarkan Dongle…</span>
                   ) : (
                     <>
                       <KeyIcon />
-                      Daftarkan Dongle
+                      {usbRegister.hasToken ? 'Daftarkan Dongle' : 'Buat & Daftarkan Dongle'}
                     </>
                   )}
                 </button>
               </form>
             )}
 
-            {dongleStep === 'done' && (
+            {usbRegister.step === 'done' && (
               <div className="setup-complete">
                 <div className="complete-icon"><CheckIcon /></div>
                 <h3>Dongle Berhasil Didaftarkan</h3>
                 <p>Dongle keamanan Anda siap digunakan untuk masuk ke TrueCount.</p>
               </div>
+            )}
+
+            {usbRegister.step === 'error' && (
+              <>
+                <p className="field-error" role="alert"><AlertIcon />{usbRegister.error || 'Registrasi dongle gagal.'}</p>
+                <button
+                  type="button"
+                  className="btn-submit btn-submit--secondary"
+                  onClick={() => usbRegister.start()}
+                  disabled={loadingAny}
+                >
+                  Coba Lagi
+                </button>
+              </>
             )}
           </div>
         )}

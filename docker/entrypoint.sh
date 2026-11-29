@@ -27,6 +27,7 @@ mkdir -p \
     "$STORAGE_ROOT/private" \
     "$STORAGE_ROOT/private/encrypted-files" \
     "$STORAGE_ROOT/private/candidate-photos" \
+    "$STORAGE_ROOT/private/admin-private" \
     "$STORAGE_ROOT/temp" \
     backend/uploads/candidates
 

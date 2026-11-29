@@ -254,7 +254,7 @@ flowchart TD
 
 ---
 
-## 7. Alur Halaman Akun (`/pengaturan`, `/profil`, `/pesan-terenkripsi`)
+## 7. Alur Halaman Akun (`/pengaturan`, `/profil`, `/safe-zone`)
 
 ### 7.0 Pengaturan Akun (`/pengaturan`)
 
@@ -285,7 +285,11 @@ Terdapat 3 tab:
   - Permintaan tersimpan di tabel `change_requests` untuk ditinjau admin
 - Tanpa `userId` di URL = profil sendiri. Admin bisa membuka `/profil/:userId` milik user lain.
 
-### 7.2 Pesan Terenkripsi (`/pesan-terenkripsi`)
+### 7.2 Safe Zone (`/safe-zone`, dulu `/pesan-terenkripsi`)
+
+Navbar menampilkan menu **Safe Zone** (ikon perisai). Di dalamnya ada dua sub-tab:
+
+**Sub-tab Komunikasi Terenkripsi**
 
 Tab **Pesan Teks** mendukung 3 algoritma:
 
@@ -298,6 +302,15 @@ Tab **Pesan Teks** mendukung 3 algoritma:
 Alur: tulis pesan → pilih algoritma → (khusus Vigenère) isi key → **Enkripsi** → server menyimpan ciphertext dan mengembalikan ID pesan. Untuk membaca, masukkan ID pesan + key Vigenère (jika perlu) → **Dekripsi**.
 
 Tab **Pesan Suara** khusus admin (rekam, kirim, inbox, playback terenkripsi ChaCha20-Poly1305).
+
+**Sub-tab Penyimpanan File** (khusus admin)
+
+- Area **drag & drop** (atau klik untuk memilih) untuk mengunggah banyak file sekaligus — maksimal 20 MB per file
+- **Kuota 50 MB per akun admin**, ditampilkan sebagai bar pemakaian (terpakai / sisa)
+- File otomatis dienkripsi (ChaCha20-Poly1305; audio memakai obfuscasi) di folder `storage/private/admin-private/{adminId}/`
+- Tampilan berupa **list sederhana**: ikon tipe, nama, ukuran, tanggal, serta tombol **Unduh** (didekripsi otomatis) dan **Hapus**
+- **Pencarian** menyaring nama/tipe file, plus tombol muat ulang
+- Endpoint: `POST /admin/storage/upload`, `GET /admin/storage/list`, `GET /admin/storage/{id}/download`, `GET /admin/storage/{id}/info`, `DELETE /admin/storage/{id}` — semua `requireAdmin()`, non-admin mendapat 403
 
 ---
 
@@ -326,7 +339,7 @@ Tab **Pesan Suara** khusus admin (rekam, kirim, inbox, playback terenkripsi ChaC
 | `/server-error` | Semua | Halaman saat server/database tidak terhubung |
 | `/__server` | Desktop | Konfigurasi Client/Server + panduan menyalakan server |
 | `/usb-token-test` | Login + setup | Test USB token |
-| `/pesan-terenkripsi` | Login + setup | Pesan teks (AES/ChaCha/Vigenère) & pesan suara (admin) |
+| `/safe-zone` | Login + setup | **Safe Zone**: komunikasi terenkripsi (teks AES/ChaCha/Vigenère, suara admin) + penyimpanan file admin (kuota 50 MB); alias lama `/pesan-terenkripsi` |
 | `/log-keamanan/:id` | Admin only | Audit log login + foto kamera |
 | `/dev` | Admin + Dev | Halaman dev - visualisasi flow isometrik & kriptografi |
 

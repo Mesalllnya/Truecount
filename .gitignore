@@ -17,6 +17,9 @@ backend/storage/encrypted/
 backend/storage/temp/
 storage/
 !storage/.gitkeep
+# Endpoint penyimpanan pribadi admin: nama foldernya "storage" sehingga
+# kena pola `storage/` di atas — buka kalan supaya ikut ter-commit.
+!backend/api/admin/storage/
 
 # ── OS / IDE ──────────────────────────────────────────────
 .DS_Store

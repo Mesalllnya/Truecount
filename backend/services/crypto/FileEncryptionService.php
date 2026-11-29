@@ -24,7 +24,12 @@ class FileEncryptionService
 {
     private const ALGORITHM       = 'chacha20';
     private const ALGORITHM_AUDIO = 'audio_obfuscated';
-    private const MAX_FILE_SIZE = 20 * 1024 * 1024; // 20 MB
+
+    /**
+     * Batas ukuran file (plaintext). Dibuat public agar endpoint bisa
+     * menolak lebih awal dengan pesan yang sama.
+     */
+    public const MAX_FILE_SIZE = 20 * 1024 * 1024; // 20 MB
 
     /**
      * Folder default di bawah storage/private/.
@@ -33,25 +38,105 @@ class FileEncryptionService
     private const DEFAULT_SUBDIR = 'encrypted-files';
 
     /**
-     * Nama subfolder yang diizinkan (huruf kecil, angka, strip, underscore).
-     * Dipakai untuk membatasi storage_dir agar tidak bisa jadi path traversal.
+     * Folder induk penyimpanan pribadi admin.
+     * Tiap admin mendapat subfolder sendiri: admin-private/{userId}/
+     * supaya file antar-admin terpisah secara visual di filesystem.
      */
-    private const SUBDIR_PATTERN = '/^[a-z0-9][a-z0-9_-]{0,63}$/';
+    public const ADMIN_SUBDIR = 'admin-private';
+
+    /**
+     * Kuota penyimpanan pribadi per akun admin (50 MB).
+     * Dihitung dari total file_size baris milik admin di admin-private/.
+     */
+    public const ADMIN_STORAGE_QUOTA = 50 * 1024 * 1024; // 50 MB
+
+    /**
+     * Nama subfolder yang diizinkan.
+     *
+     * Satu segmen  : 'encrypted-files', 'candidate-photos'
+     * Dua segmen   : 'admin-private/79'
+     *
+     * Hanya huruf kecil, angka, strip, underscore. Tidak ada titik sama
+     * sekali sehingga '..' / path absolut tidak mungkin lolos.
+     */
+    private const SUBDIR_PATTERN = '/^[a-z0-9][a-z0-9_-]{0,63}(\/[a-z0-9][a-z0-9_-]{0,63}){0,2}$/';
+
+    /**
+     * Panjang maksimum storage_dir — sama dengan kolom database
+     * encrypted_files.storage_dir (VARCHAR(64)).
+     */
+    private const SUBDIR_MAX_LENGTH = 64;
 
     /**
      * Direktori penyimpanan di luar public backend.
      * Root bisa dioverride lewat env TC_STORAGE_ROOT.
      *
      * @param string $subdir Subfolder di bawah storage/private/
-     *                       (mis. 'candidate-photos' untuk foto paslon).
+     *                       (mis. 'candidate-photos' atau 'admin-private/79').
      */
     private static function getStorageDirectory(string $subdir = self::DEFAULT_SUBDIR): string
     {
-        if (!preg_match(self::SUBDIR_PATTERN, $subdir)) {
+        if (
+            strlen($subdir) > self::SUBDIR_MAX_LENGTH ||
+            !preg_match(self::SUBDIR_PATTERN, $subdir)
+        ) {
             throw new InvalidArgumentException('Lokasi penyimpanan file tidak valid.');
         }
 
         return storagePath('private', $subdir);
+    }
+
+    /**
+     * Subfolder penyimpanan pribadi milik satu admin.
+     * Contoh: adminStorageDir(79) → 'admin-private/79'
+     */
+    public static function adminStorageDir(int $adminId): string
+    {
+        if ($adminId <= 0) {
+            throw new InvalidArgumentException('User ID tidak valid.');
+        }
+
+        return self::ADMIN_SUBDIR . '/' . $adminId;
+    }
+
+    /**
+     * Pemakaian kuota penyimpanan pribadi satu admin.
+     *
+     * @return array{used:int, quota:int, remaining:int, files:int}
+     */
+    public static function adminStorageUsage(int $adminId): array
+    {
+        if ($adminId <= 0) {
+            throw new InvalidArgumentException('User ID tidak valid.');
+        }
+
+        $db = getDB();
+
+        $stmt = $db->prepare(
+            "SELECT
+                COALESCE(SUM(file_size), 0) AS used_bytes,
+                COUNT(*)                    AS file_count
+             FROM encrypted_files
+             WHERE user_id = :user_id
+               AND storage_dir LIKE :prefix"
+        );
+
+        $stmt->execute([
+            ':user_id' => $adminId,
+            ':prefix'  => self::ADMIN_SUBDIR . '/%'
+        ]);
+
+        $row = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
+
+        $used = max(0, (int) ($row['used_bytes'] ?? 0));
+        $quota = self::ADMIN_STORAGE_QUOTA;
+
+        return [
+            'used'      => $used,
+            'quota'     => $quota,
+            'remaining' => max(0, $quota - $used),
+            'files'     => (int) ($row['file_count'] ?? 0)
+        ];
     }
 
     /**
@@ -266,10 +351,15 @@ class FileEncryptionService
 
     /**
      * Ambil file milik user dan lakukan dekripsi.
+     *
+     * @param string|null $subdirPrefix Batasi ke subfolder tertentu,
+     *                                  mis. 'admin-private/' untuk storage
+     *                                  pribadi admin. Null = semua subfolder.
      */
     public static function decryptById(
         int $fileId,
-        int $userId
+        int $userId,
+        ?string $subdirPrefix = null
     ): array {
         if ($fileId <= 0 || $userId <= 0) {
             throw new InvalidArgumentException('ID tidak valid.');
@@ -342,6 +432,17 @@ class FileEncryptionService
         $storageDir = $file['storage_dir'] ?? self::DEFAULT_SUBDIR;
         if (!is_string($storageDir) || $storageDir === '') {
             $storageDir = self::DEFAULT_SUBDIR;
+        }
+
+        // Scope opsional: file di luar subfolder yang diminta dianggap
+        // tidak ditemukan (mis. admin tidak boleh mengunduh file kategori lain).
+        if (
+            $subdirPrefix !== null &&
+            !str_starts_with($storageDir, $subdirPrefix)
+        ) {
+            throw new RuntimeException(
+                'File tidak ditemukan atau tidak memiliki akses.'
+            );
         }
 
         $storedPath = self::getStorageDirectory($storageDir)
@@ -428,5 +529,155 @@ class FileEncryptionService
             'file_size'     => (int) $file['file_size'],
             'content'       => $plaintext
         ];
+    }
+
+    /**
+     * Metadata file milik user tanpa mendekripsi isinya.
+     *
+     * @param string|null $subdirPrefix Batasi ke subfolder tertentu.
+     */
+    public static function metadataById(
+        int $fileId,
+        int $userId,
+        ?string $subdirPrefix = null
+    ): array {
+        if ($fileId <= 0 || $userId <= 0) {
+            throw new InvalidArgumentException('ID tidak valid.');
+        }
+
+        $db = getDB();
+
+        $stmt = $db->prepare(
+            "SELECT
+                id,
+                original_name,
+                storage_dir,
+                algorithm,
+                file_hash,
+                file_size,
+                mime_type,
+                uploaded_at
+             FROM encrypted_files
+             WHERE id = :id AND user_id = :user_id
+             LIMIT 1"
+        );
+
+        $stmt->execute([
+            ':id'      => $fileId,
+            ':user_id' => $userId
+        ]);
+
+        $file = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        if (!$file) {
+            throw new RuntimeException(
+                'File tidak ditemukan atau tidak memiliki akses.'
+            );
+        }
+
+        $storageDir = $file['storage_dir'] ?? self::DEFAULT_SUBDIR;
+        if (!is_string($storageDir) || $storageDir === '') {
+            $storageDir = self::DEFAULT_SUBDIR;
+        }
+
+        if (
+            $subdirPrefix !== null &&
+            !str_starts_with($storageDir, $subdirPrefix)
+        ) {
+            throw new RuntimeException(
+                'File tidak ditemukan atau tidak memiliki akses.'
+            );
+        }
+
+        return [
+            'id'            => (int) $file['id'],
+            'original_name' => $file['original_name'],
+            'storage_dir'   => $storageDir,
+            'algorithm'     => $file['algorithm'],
+            'file_hash'     => $file['file_hash'],
+            'file_size'     => (int) $file['file_size'],
+            'mime_type'     => $file['mime_type'],
+            'uploaded_at'   => $file['uploaded_at']
+        ];
+    }
+
+    /**
+     * Hapus file dari disk lalu dari database.
+     * Hanya berlaku untuk file milik user tersebut.
+     *
+     * @param string|null $subdirPrefix Batasi ke subfolder tertentu.
+     */
+    public static function deleteById(
+        int $fileId,
+        int $userId,
+        ?string $subdirPrefix = null
+    ): bool {
+        if ($fileId <= 0 || $userId <= 0) {
+            throw new InvalidArgumentException('ID tidak valid.');
+        }
+
+        $db = getDB();
+
+        $stmt = $db->prepare(
+            "SELECT stored_path, storage_dir
+             FROM encrypted_files
+             WHERE id = :id AND user_id = :user_id
+             LIMIT 1"
+        );
+
+        $stmt->execute([
+            ':id'      => $fileId,
+            ':user_id' => $userId
+        ]);
+
+        $file = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        if (!$file) {
+            throw new RuntimeException(
+                'File tidak ditemukan atau tidak memiliki akses.'
+            );
+        }
+
+        $storageDir = $file['storage_dir'] ?? self::DEFAULT_SUBDIR;
+        if (!is_string($storageDir) || $storageDir === '') {
+            $storageDir = self::DEFAULT_SUBDIR;
+        }
+
+        if (
+            $subdirPrefix !== null &&
+            !str_starts_with($storageDir, $subdirPrefix)
+        ) {
+            throw new RuntimeException(
+                'File tidak ditemukan atau tidak memiliki akses.'
+            );
+        }
+
+        // Hanya izinkan nama file acak dengan format yang kita buat.
+        if (
+            !is_string($file['stored_path']) ||
+            !preg_match('/^[a-f0-9]{32}\.(enc|webm|ogg|mp3|wav|m4a|aac|flac)$/', $file['stored_path'])
+        ) {
+            throw new RuntimeException('Lokasi file tidak valid.');
+        }
+
+        $storedPath = self::getStorageDirectory($storageDir)
+            . DIRECTORY_SEPARATOR . $file['stored_path'];
+
+        // File yang sudah hilang dari disk tetap boleh dihapus dari database.
+        if (is_file($storedPath) && !unlink($storedPath)) {
+            throw new RuntimeException('Gagal menghapus file terenkripsi.');
+        }
+
+        $deleteStmt = $db->prepare(
+            "DELETE FROM encrypted_files
+             WHERE id = :id AND user_id = :user_id"
+        );
+
+        $deleteStmt->execute([
+            ':id'      => $fileId,
+            ':user_id' => $userId
+        ]);
+
+        return $deleteStmt->rowCount() > 0;
     }
 }

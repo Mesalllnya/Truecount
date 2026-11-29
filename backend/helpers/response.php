@@ -40,11 +40,11 @@ $isCloudflareTunnel = (bool) preg_match(
     $origin
 );
 
-error_log("[CORS DEBUG] origin='$origin', local=$isLocalOrigin, private=$isPrivateOrigin, cf=$isCloudflareTunnel, allow=$allowOrigin");
-
 $allowOrigin = (in_array($origin, $allowedOrigins, true) || $isLocalOrigin || $isPrivateOrigin || $isCloudflareTunnel)
     ? $origin
     : FRONTEND_ORIGIN;
+
+error_log("[CORS DEBUG] origin='$origin', local=$isLocalOrigin, private=$isPrivateOrigin, cf=$isCloudflareTunnel, allow=$allowOrigin");
 
 header('Access-Control-Allow-Origin: ' . $allowOrigin);
 header('Vary: Origin');

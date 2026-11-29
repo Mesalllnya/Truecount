@@ -67,7 +67,11 @@ const SERVER_STEPS = [
     title: 'Jalankan backend',
     body: (
       <>
-        <code>php -S 0.0.0.0:8000 -t backend backend/index.php</code> dari folder
+        <code>
+          php -d upload_max_filesize=25M -d post_max_size=25M -S 0.0.0.0:8000
+          -t backend backend/index.php
+        </code>{' '}
+        dari folder
         proyek — atau simpan mode Server ini dan aplikasi desktop menyalakannya
         sendiri.
       </>

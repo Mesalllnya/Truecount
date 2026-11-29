@@ -23,7 +23,7 @@ import { useAuth } from './hooks/useAuthSession'
 import ClientConfigPage from './pages/ClientConfigPage'
 import { FailedAttemptsProvider, stopAllCameraStreams } from './hooks/useAuthSecurity'
 import { AuthProvider } from './hooks/useAuthSession'
-import { Home, Info, LayoutDashboard, Vote, MessageCircle, Code2 } from 'lucide-react'
+import { Home, Info, LayoutDashboard, Vote, ShieldCheck, Code2 } from 'lucide-react'
 
 /* Ikon navbar (lucide, outline: tengah kosong) — ukuran & ketebalan seragam */
 const navIcon = { size: 18, strokeWidth: 1.5 }
@@ -97,6 +97,12 @@ function VoterOnly({ children }) {
   return user?.role === 'admin' ? <Navigate to="/dasbor" replace /> : children
 }
 
+/** Alias lama /pesan-terenkripsi → /safe-zone, query string (?tab=) tetap dibawa. */
+function SafeZoneRedirect() {
+  const location = useLocation()
+  return <Navigate to={{ pathname: '/safe-zone', search: location.search }} replace />
+}
+
 /* Menu halaman publik: ada "Beranda". Sengaja TIDAK ada di menu user
    (PROTECTED_LINKS) — di dalam app, ke beranda hanya lewat logo (DefaultBrand). */
 const PUBLIC_LINKS = [
@@ -109,7 +115,7 @@ const PUBLIC_LINKS = [
 const PROTECTED_LINKS = [
   { href: '/dasbor', label: 'Dasbor', icon: <LayoutDashboard {...navIcon} /> },
   { href: '/pilih', label: 'Pemilihan', icon: <Vote {...navIcon} /> },
-  { href: '/pesan-terenkripsi', label: 'Pesan Terenkripsi', icon: <MessageCircle {...navIcon} /> },
+  { href: '/safe-zone', label: 'Safe Zone', icon: <ShieldCheck {...navIcon} /> },
 ]
 
 function AppRoutes() {
@@ -121,6 +127,7 @@ function AppRoutes() {
     location.pathname.startsWith('/dashboard') ||
     location.pathname.startsWith('/pilih') ||
     location.pathname.startsWith('/hasil') ||
+    location.pathname.startsWith('/safe-zone') ||
     location.pathname.startsWith('/pesan-terenkripsi') ||
     location.pathname.startsWith('/pesan-suara') ||
     location.pathname.startsWith('/pengaturan') ||
@@ -170,11 +177,13 @@ function AppRoutes() {
         
         {/* Protected routes - require Windows Hello or Dongle setup */}
         <Route element={<AuthGuard />}>
-          {/* Alias lama halaman pesan suara → tab Pesan Suara */}
+          {/* Alias lama /pesan-suara → tab Pesan Suara di Safe Zone */}
           <Route
             path="/pesan-suara"
-            element={<Navigate to="/pesan-terenkripsi?tab=suara" replace />}
+            element={<Navigate to="/safe-zone?tab=komunikasi&sub=suara" replace />}
           />
+          {/* Alias lama /pesan-terenkripsi → Safe Zone (query ?tab= dibawa) */}
+          <Route path="/pesan-terenkripsi" element={<SafeZoneRedirect />} />
           <Route path="/dasbor"     element={<DashboardPage />} />
           <Route path="/dashboard"  element={<Navigate to="/dasbor" replace />} />
           {/* Pemilihan (voting) hanya untuk user — admin tidak punya hak suara */}
@@ -190,7 +199,7 @@ function AppRoutes() {
           <Route path="/pengaturan"      element={<ProfileSettingsPage />} />
           <Route path="/profil/:userId?"   element={<UserProfilePage />} />
           <Route path="/usb-token-test"  element={<UsbTokenTestPage />} />
-          <Route path="/pesan-terenkripsi" element={<EncryptedMessagesPage />} />
+          <Route path="/safe-zone" element={<EncryptedMessagesPage />} />
           <Route path="/log-keamanan/:userId" element={<UserSecurityLogPage />} />
           {/* Dev page - hanya admin & dev */}
           <Route element={<RoleGuard allowedRoles={['admin', 'dev']} />}>

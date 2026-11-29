@@ -151,30 +151,37 @@ Di tab **Undangan** dasbor admin tersedia:
 
 TrueCount memakai **flashdisk biasa** sebagai faktor autentikasi kedua (simulasi MFA berbasis kriptografi — bukan hardware security key).
 
-### 7.1. Membuat Token Baru (dari Aplikasi — Cara Utama)
+### 7.1. Mendaftarkan Token — Sekali Langkah (Cara Utama)
 
-Setiap pengguna bisa membuat tokennya sendiri, langsung dari aplikasi. **Tidak perlu bantuan admin.**
+Setiap pengguna bisa membuat **sekaligus mendaftarkan** tokennya sendiri, langsung dari aplikasi. **Tidak perlu bantuan admin, dan tidak perlu langkah "Buat Token" terpisah.**
 
-1. Colok flashdisk ke komputer (isi flashdisk tidak akan dihapus)
-2. Login → buka **Dasbor** → panel **"USB Token (MFA)"**
-3. Klik **"＋ Buat Token di USB"**
-4. Pilih flashdisk dari dropdown (sistem mendeteksi otomatis ±2 detik)
-5. Masukkan **PIN MFA baru** (minimal 4 karakter) + ulangi PIN
-6. Klik **"🔑 Buat Token"** → file `.truecount_token` tertulis ke flashdisk
+1. Colok flashdisk ke komputer (isi flashdisk lain tidak akan dihapus)
+2. Login → buka **Pengaturan** → tab **USB Token (MFA)**
+3. Klik **"＋ Daftarkan USB Baru"**
+4. Aplikasi mendeteksi flashdisk otomatis (±2 detik), lalu menyesuaikan form-nya:
+   - **Flashdisk masih kosong** → form **PIN MFA baru** + ulangi PIN
+   - **Flashdisk sudah berisi token** → form PIN yang **sudah ada**
+5. Isi PIN (+ konfirmasi kalau baru) → klik **"Buat & Daftarkan Token"** (atau "Daftarkan Token")
+6. Selesai — file `.truecount_token` ditulis ke flashdisk bila kosong, lalu langsung diikat ke akun Anda
 
-> ⚠️ **Membuat token ≠ mendaftarkan.** Setelah token dibuat, akun belum terikat. Lanjut ke langkah 7.2 untuk mendaftarkannya.
+> ⚠️ **Simpan PIN baik-baik** — tanpa PIN, file token tidak bisa dipakai. PIN tidak disimpan di mana pun, kalau lupa harus membuat token baru.
 
-> **Simpan PIN baik-baik** — tanpa PIN, file token tidak bisa dipakai. PIN tidak disimpan di mana pun, kalau lupa harus membuat token baru.
+> **Kalau terdeteksi lebih dari satu flashdisk**, aplikasi tidak menebak — Anda diminta memilih drive-nya dulu, agar token tidak tertulis ke flashdisk yang salah.
 
-### 7.2. Mendaftarkan Token ke Akun
+> **Token terikat ke akun yang sedang login saat mendaftarkan.** Satu flashdisk hanya bisa dipakai satu akun.
 
-1. Login dengan akun yang mau diberi token
-2. Buka **Dasbor** → panel **"USB Token (MFA)"** → klik **"+ Daftarkan USB Baru"**
-3. Colok flashdisk yang sudah berisi token → sistem mendeteksi otomatis (±2 detik)
-4. Masukkan **PIN** → klik **"Daftarkan Token"**
-5. Selesai — token muncul di daftar
+### 7.2. Membuat Token Saja (Tanpa Mendaftarkan)
 
-**Token terikat ke akun yang sedang login saat mendaftar.**
+Tombol **"Buat Token di USB"** masih tersedia untuk kasus khusus — misalnya sengaja **menimpa** token lama. Cara pakai:
+
+1. Klik **"Buat Token di USB"** → pilih flashdisk dari dropdown
+2. Masukkan **PIN MFA baru** (minimal 4 karakter) + ulangi PIN
+3. Kalau flashdisk **sudah berisi token**, centang konfirmasi "Saya paham, timpa token lama"
+4. Klik **"🔑 Buat Token"** → file `.truecount_token` tertulis ke flashdisk
+
+> ⚠️ **Membuat token ≠ mendaftarkan.** Setelah token dibuat lewat cara ini, akun belum terikat. Lanjut ke langkah 7.1 (klik **"Daftarkan USB Baru"**) untuk mengikatnya ke akun.
+
+> ⚠️ **Token yang ditimpa tidak bisa dipulihkan.** Jika token lama sudah didaftarkan ke akun, nonaktifkan manual di daftar dulu sebelum membuat token baru.
 
 ### 7.3. Membuat Token via Terminal (Alternatif Developer)
 
@@ -200,7 +207,7 @@ Output sukses:
 
 | Aksi | Cara |
 | --- | --- |
-| Lihat daftar | Panel USB Token di dasbor |
+| Lihat daftar | **Pengaturan** → tab **USB Token (MFA)** |
 | Ubah label | Tombol "Ubah Label" → ketik nama baru → "Simpan" |
 | Nonaktifkan | Tombol ✕ → konfirmasi (misal flashdisk hilang) |
 
@@ -210,7 +217,7 @@ Output sukses:
 | --- | --- | --- |
 | 🟢 **Hijau** "TrueCount Token · H:\" | Token valid & siap dipakai | Lanjut daftarkan / gunakan |
 | 🟡 **Kuning** "Format token tidak valid · H:\" | File corrupt / field hilang / bukan JSON valid | Hapus file → buat ulang via "＋ Buat Token di USB" |
-| 🔴 **Abu-abu** "Dongle tidak terdeteksi" | Tidak ada token di flashdisk | Buat token baru atau colok flashdisk benar |
+| 🔴 **Abu-abu** "Dongle tidak terdeteksi" | Tidak ada token di flashdisk | Colok flashdisk yang benar — flashdisk **kosong** kini dideteksi juga dan langsung dibuatkan token di langkah 7.1 |
 | ⚠️ **Peringatan overwrite** | Flashdisk sudah punya token, akan ditimpa | Centang konfirmasi → klik "Buat Token" |
 
 > **Penting:** Token yang ditimpa **tidak bisa dipulihkan**. Jika token lama sudah didaftarkan ke akun, nonaktifkan manual di daftar sebelum membuat token baru.
@@ -256,9 +263,12 @@ Rekaman dienkripsi di server dengan **ChaCha20-Poly1305** sebelum disimpan. File
 
 | Masalah | Solusi |
 | --- | --- |
-| App tidak mendeteksi flashdisk | 1) Pastikan file `.truecount_token` dibuat di drive yang benar · 2) Cabut-colok flashdisk · 3) Pastikan pakai app desktop, bukan browser |
+| App tidak mendeteksi flashdisk | 1) Cabut-colok flashdisk lalu tunggu ±2 detik · 2) Pastikan pakai app desktop, bukan browser · 3) Kalau ada lebih dari satu flashdisk terpasang, pilih drive-nya dari dropdown yang muncul |
 | "USB dicabut" muncul | Colok flashdisk kembali — flow lanjut otomatis |
+| Pesan **"Anda sudah memiliki 1 dongle aktif"** | Satu admin hanya boleh punya 1 dongle. Buka **Pengaturan** → tab USB Token → nonaktifkan (revoke) dongle lama dulu, lalu coba lagi |
+| Pesan **"Dongle ini sudah terdaftar pada admin lain"** | Flashdisk itu sudah terikat ke akun lain. Pakai flashdisk lain, atau minta akun pemilik lama me-revoke-nya |
 | PIN ditolak | PIN default generator: `123456`. Kalau lupa, generate ulang file token |
+| Lupa PIN flashdisk | PIN tidak disimpan di mana pun → hapus file `.truecount_token` lalu buat ulang lewat "＋ Daftarkan USB Baru" (atau "＋ Buat Token di USB") |
 | **Status dongle kuning (warning)** | File `.truecount_token` corrupt / field hilang / bukan JSON valid → hapus file → buat ulang via "＋ Buat Token di USB" |
 | **Tombol "Buat Token" tolak** | Flashdisk sudah punya token, belum centang konfirmasi → centang "Saya paham, timpa token lama" lalu coba lagi |
 | Tidak bisa daftar akun | Pendaftaran ditutup publik — minta tautan undangan ke admin |

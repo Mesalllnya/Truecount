@@ -209,7 +209,8 @@ backend/services/crypto/BallotTallyService.php    - Tally hasil pemilihan
 ``` 
 frontend/src/App.jsx            - BrowserRouter + Routes + AuthProvider + FailedAttemptsProvider
 frontend/src/hooks/
-  useUsbToken.ts          - Hook USB token: listen event Tauri, decrypt, sign, register API
+  useUsbToken.ts          - Hook USB token: listen event Tauri, decrypt, sign, register API, `errorRef`
+  useUsbRegisterFlow.ts   - Flow registrasi terpadu (auto-provision): deteksi drive → buat token bila kosong → sign → submit. Dipakai bersama 3 surface
   useWebAuthn.ts          - Hook WebAuthn (Windows Hello): login & register flow
   useAuth.ts              - Hook auth umum: changePassword, webauthn register/list/revoke
   useAuthSecurity.tsx     - **Hook keamanan auth: failed attempts tracking, camera permission, auth guard, security setup check**
@@ -551,18 +552,24 @@ flowchart TD
     T -.-> J
 ```
 
-### D. Alur USB Token (Sprint 4)
+### D. Alur USB Token (Sprint 4 + auto-provision)
 
 ```mermaid
 flowchart TD
-    A["Colok flashdisk"] --> B["App desktop scan tiap 2 detik<br/>scan_usb_tokens"]
-    B --> C["Buat token baru: Buat Token di USB<br/>generate keypair P-256 → encrypt<br/>tulis .truecount_token"]
+    A["Colok flashdisk"] --> B["App desktop polling tiap 2 detik<br/>list_usb_drives (deteksi drive ADA token & KOSONG)"]
+    B --> C{"Flashdisk berisi<br/>.truecount_token?"}
+    C -->|"kosong"| C2["Form PIN BARU + konfirmasi<br/>create_usb_token_file<br/>generate keypair → encrypt → tulis file"]
+    C -->|"sudah ada"| D["Form PIN yang sudah ada"]
+    C2 --> D
+    D --> E["Daftarkan: /mfa/usb/register/start<br/>challenge → decrypt → sign<br/>→ /mfa/usb/register/verify"]
+    E --> F["Token terdaftar ke akun<br/>tampil di tab USB Token<br/>daftar, revoke, label"]
+    F --> G["Login MFA: /mfa/usb/authenticate/start<br/>wait USB → input PIN → sign<br/>→ /mfa/usb/authenticate/verify → JWT"]
+
     C -.->|"alternatif CLI"| C1["php database/generate_test_token.php<br/>drive user_id pin"]
-    C --> D["Daftarkan: /mfa/usb/register/start<br/>challenge → input PIN → sign<br/>→ /mfa/usb/register/verify"]
     C1 --> D
-    D --> E["Token terdaftar ke akun<br/>tampil di panel USB token<br/>daftar, revoke, label"]
-    E --> F["Login MFA: /mfa/usb/authenticate/start<br/>wait USB → input PIN → sign<br/>→ /mfa/usb/authenticate/verify → JWT"]
 ```
+
+> **Catatan:** logika di atas dikodekan sekali di `frontend/src/hooks/useUsbRegisterFlow.ts` dan dipakai bersama oleh `ProfileSettingsPage`, `SecuritySetupPage`, dan `UsbTokenPanel` — jangan diduplikasi lagi di masing-masing surface.
 
 ---
 
@@ -665,10 +672,13 @@ Desktop app **sudah bisa di-build dan berjalan** - installer `.msi` + `.exe` (NS
 | **Rust Monitor** | `src-tauri/src/usb_token.rs` | Background task polling drive removable tiap 2 detik, scan file `.truecount_token`, emit event `usb-token-detected` (include `is_valid` flag) |
 | **Tauri Command** | `decrypt_usb_token_private_key` | Decrypt private key PKCS#8 (AES-256-GCM + PBKDF2) dari file USB, return JWK untuk Web Crypto API |
 | **Tauri Command** | `scan_usb_tokens` | Scan aktif semua drive removable → return daftar token ditemukan (include `is_valid` flag untuk deteksi corrupt) |
-| **Tauri Command** | `list_usb_drives` | Daftar SEMUA drive removable (termasuk yang belum ada token) — untuk UI pemilihan drive saat buat token |
+| **Tauri Command** | `list_usb_drives` | Daftar SEMUA drive removable (termasuk yang belum ada token) — untuk UI pemilihan drive **dan deteksi flashdisk kosong saat auto-provision**. Field `is_removable=false` menandai entri debug (current working directory pada build debug), bukan drive fisik |
 | **Tauri Command** | `create_usb_token_file` | Buat file token BARU di USB: generate keypair P-256 → encrypt PKCS#8 (PBKDF2+AES-GCM) → tulis `.truecount_token`. **TANPA registrasi** — daftar terpisah |
-| **Frontend Hook** | `frontend/src/hooks/useUsbToken.ts` | Listen event Tauri, polling scan, state management, crypto helpers (importKey, sign, verify) |
-| **Panel Dasbor** | `frontend/src/components/UsbTokenPanel.jsx` | Panel "USB Token" di dasbor: daftar token, register flow (modal), **buat token baru (modal)**, revoke, label |
+| **Frontend Hook** | `frontend/src/hooks/useUsbToken.ts` | Listen event Tauri, polling scan, state management, crypto helpers (importKey, sign, verify). Menyimpan `errorRef` (mirror sinkron `error`) agar pesan error decrypt terbaca tepat setelah await |
+| **Frontend Hook** | `frontend/src/hooks/useUsbRegisterFlow.ts` | **Flow registrasi terpadu (auto-provision)**: polling `list_usb_drives` → auto-pilih drive → `create-pin` (flashdisk kosong) ATAU `enter-pin` (sudah ada token) → sign → submit. Berisi guard `runIdRef` agar start/submit lama yang masih tertunda di jaringan tidak menulis state setelah user keluar |
+| **Panel** | `frontend/src/components/UsbTokenPanel.jsx` | Panel "USB Token": daftar token, register flow (modal), **buat token baru (modal)**, revoke, label |
+| **Halaman** | `frontend/src/pages/ProfileSettingsPage.jsx` | Tab **USB Token (MFA)** di `/pengaturan` — surface utama register + kelola token (admin) |
+| **Halaman** | `frontend/src/pages/SecuritySetupPage.tsx` | `/atur-keamanan` — pemilihan metode wajib; langkah Dongle memakai `useUsbRegisterFlow` |
 | **Test Page** | `frontend/src/pages/UsbTokenTestPage.jsx` | Halaman `/usb-token-test` - UI deteksi token, input PIN, dekripsi, challenge-response test |
 | **Generator** | `database/generate_test_token.php` | CLI generate file `.truecount_token` untuk testing (alternatif dev) |
 | **Migration** | `database/migrations/003_usb_tokens.sql` + `004_usb_challenges.sql` | Tabel `usb_token_credentials` (public key) + `usb_challenges` (challenge TTL 5 menit) |
@@ -694,11 +704,17 @@ Desktop app **sudah bisa di-build dan berjalan** - installer `.msi` + `.exe` (NS
 ### Flow Test
 
 ```
+Cara utama (auto-provision — satu langkah):
+1. Buka Pengaturan → tab USB Token → "＋ Daftarkan USB Baru"
+2. Colok flashdisk kosong → auto-detect (±2 detik) → form PIN BARU muncul
+3. Isi PIN + konfirmasi → "Buat & Daftarkan Token"
+   (file .truecount_token ditulis, lalu langsung didaftarkan)
+
+Cara lama (token sudah ada / via CLI):
 1. Generate token: php database/generate_test_token.php H:/ 1 "123456"
-2. Colok USB → app desktop scan tiap 2 detik (frontend polling scan_usb_tokens)
-3. Buka dasbor → "Daftarkan USB Baru" → auto-detect → input PIN
-4. Verify signature di backend → token terdaftar ke akun login
-5. Panel "USB Token" menampilkan token + bisa revoke/label
+2. Colok USB → "＋ Daftarkan USB Baru" → auto-detect → form PIN yang sudah ada
+3. Verify signature di backend → token terdaftar ke akun login
+4. Tab USB Token menampilkan token + bisa revoke/label
 ```
 
 ### Tauri Config (Permission FS)
@@ -812,9 +828,11 @@ dir /a H:\.truecount_token
 **Langkah 4 — Gunakan di aplikasi**
 
 1. Jalankan app desktop: `cd frontend && npm run desktop:dev`
-2. Login → Dasbor → **"Daftarkan USB Baru"**
-3. App auto-detect flashdisk (scan tiap 2 detik) → input PIN
+2. Login → **Pengaturan** → tab **USB Token (MFA)** → **"＋ Daftarkan USB Baru"**
+3. App auto-detect flashdisk (polling tiap 2 detik) → form PIN muncul (PIN baru kalau flashdisk kosong, PIN lama kalau sudah ada token)
 4. Token terdaftar ke akun yang sedang login
+
+> **Cara tanpa CLI:** flashdisk kosong juga bisa langsung dipakai — langkah 1–3 di atas tidak wajib. Cukup colok flashdisk kosong lalu ikuti "＋ Daftarkan USB Baru"; file token dibuat otomatis.
 
 ### Apa Isi File `.truecount_token`
 
@@ -902,7 +920,7 @@ Kriptografi: PBKDF2-HMAC-SHA256 (100k iterasi, PIN → key) → AES-256-GCM (pri
 - **USB Token Test System ✅** (deteksi auto, decrypt, challenge-response test di `/usb-token-test`)
 - **USB Token Login MFA ✅** (login pakai USB token via `/mfa/usb/authenticate/*` - identifier-based challenge → sign → verify → JWT)
 - **USB Token Management ✅** (daftar/revoke/label token via `/mfa/usb/*` - register flow end-to-end: challenge → sign → verify)
-- **USB Token Creation ✅** (User bikin token sendiri via UI "＋ Buat Token di USB" — generate keypair + encrypt + tulis file — **tanpa registrasi**, registrasi terpisah via "Daftarkan USB Baru")
+- **USB Token Creation ✅** (User bikin token sendiri — generate keypair + encrypt + tulis file. **Auto-provision**: lewat "＋ Daftarkan USB Baru", flashdisk kosong langsung dibuatkan token + didaftarkan dalam satu langkah; tombol "＋ Buat Token di USB" tetap ada untuk membuat token terpisah/tanpa registrasi)
 - Auto-spawn PHP dari Tauri untuk standalone desktop ✅ (selesai - catatan: masih butuh PHP terinstall di sistem user; bundling `php.exe` sebagai sidecar belum dilakukan)
 - **Auth Security Layer (Sprint 4b) ✅**:
   - **AuthProvider & useAuth** (`hooks/useAuthSession.tsx`) — session management global, auto-expiry check, fetch interceptor 401
@@ -1109,6 +1127,7 @@ Perubahan setelah commit dokumentasi terakhir (`671d4f5`, 22 Nov 2026):
 | **Halaman Profil Pengguna** | Route `/profil/:userId?`: data profil (email, telepon, alamat, tanggal bergabung), foto KTP/SIM terenkripsi dengan lightbox, dan form pengajuan perubahan data. Endpoint `GET /users/profile`, `GET /users/photo`, `POST /users/request-change` (tabel `change_requests`). Admin bisa membuka profil user lain; user biasa hanya profil sendiri. |
 | **Kartu statistik undangan** | 5 kartu (total, menunggu, diterima, kedaluwarsa, dibatalkan) kini punya ikon + warna status: total merah, menunggu kuning, diterima hijau, kedaluwarsa merah gelap, dibatalkan abu-abu. Warna diselaraskan dengan badge tabel undangan. |
 | **Fix modal nonaktifkan USB token** | Modal konfirmasi tidak lagi "stuck disabled" setelah token dinonaktifkan; state modal/loading di-reset dengan benar di `UsbTokenPanel.jsx`, `useUsbToken.ts`, dan `ProfileSettingsPage.jsx`. |
+| **Auto-provision USB token** | Daftar & buat token kini **satu langkah**: flashdisk kosong yang dicolok langsung diminta PIN baru, file `.truecount_token` ditulis lalu langsung didaftarkan — tanpa lewat modal "Buat Token" terpisah. Logika dikonsolidasi ke hook baru `hooks/useUsbRegisterFlow.ts` (dipakai `ProfileSettingsPage`, `SecuritySetupPage`, `UsbTokenPanel`). Polling deteksi diganti dari `scan_usb_tokens` (hanya drive ber-token) ke `list_usb_drives` (termasuk drive kosong); field baru `is_removable` mencegah auto-provision menulis ke current working directory pada build debug. Kalau terdeteksi >1 flashdisk, user diminta memilih. Perbaikan pendukung: pesan error server (409 "sudah memiliki 1 dongle aktif", 409 "sudah terdaftar pada admin lain") kini diteruskan ke UI, `useUsbToken.errorRef` menyediakan pesan decrypt sinkron, dan guard `runIdRef` mencegah start/submit basi menulis state setelah user keluar. Juga dihapus 190 baris modal USB dobel di `ProfileSettingsPage.jsx` (dua blok dirender bersamaan → ID elemen kembar + modal tumpang tindih). |
 | **Landing page** | Animasi hero bertahap + pointer spotlight/rotasi halus dan glow kartu fitur; semua FX menghormati `prefers-reduced-motion` dan tidak aktif di perangkat sentuh. |
 
 ---

@@ -47,6 +47,9 @@ pub struct CreateTokenResponse {
 pub struct UsbDriveInfo {
     pub drive: String,
     pub has_token: bool,
+    /// false untuk entri debug (current working directory pada build debug),
+    /// bukan drive fisik. Frontend hanya auto-provision ke drive fisik.
+    pub is_removable: bool,
 }
 
 /// Daftar drive removable (Windows/Linux/macOS)
@@ -209,9 +212,24 @@ pub async fn scan_usb_tokens() -> Result<Vec<UsbTokenDetected>, String> {
 #[tauri::command]
 pub async fn list_usb_drives() -> Result<Vec<UsbDriveInfo>, String> {
     let mut result = Vec::new();
+    // Build debug menambahkan current working directory sebagai "drive" supaya
+    // token bisa diuji tanpa flashdisk fisik. Tandai entri itu is_removable=false
+    // agar UI auto-provision tidak pernah menulis token ke folder proyek.
+    #[cfg(debug_assertions)]
+    let cwd = std::env::current_dir()
+        .ok()
+        .map(|p| p.to_string_lossy().to_string());
+    #[cfg(not(debug_assertions))]
+    let cwd: Option<String> = None;
+
     for drive in list_removable_drives() {
         let has_token = scan_token_file(&drive).ok().flatten().is_some();
-        result.push(UsbDriveInfo { drive, has_token });
+        let is_removable = cwd.as_deref() != Some(drive.as_str());
+        result.push(UsbDriveInfo {
+            drive,
+            has_token,
+            is_removable,
+        });
     }
     Ok(result)
 }

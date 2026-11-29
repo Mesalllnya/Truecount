@@ -1,6 +1,6 @@
 import { listen } from '@tauri-apps/api/event'
 import { invoke } from '@tauri-apps/api/core'
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, useRef } from 'react'
 import { apiUrl } from '../lib/appConfig'
 
 /** Payload event dari Rust saat USB token terdeteksi */
@@ -38,6 +38,11 @@ const IS_TAURI = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in windo
 export interface UsbDriveInfo {
   drive: string
   has_token: boolean
+  /**
+   * false = entri debug (current working directory pada build debug), bukan
+   * drive fisik. Auto-provision hanya boleh menulis ke drive beris_removable.
+   */
+  is_removable?: boolean
 }
 
 /** Daftar SEMUA drive removable (termasuk tanpa token) - untuk UI buat token */
@@ -87,6 +92,10 @@ export function useUsbToken() {
   const [pendingToken, setPendingToken] = useState<UsbTokenDetected | null>(null)
   const [isDecrypting, setIsDecrypting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Mirror sinkron dari `error`: state React tidak langsung ter-update, jadi
+  // pemanggil yang butuh pesan error tepat setelah decrypt gagal membaca ref ini
+  // (bukan `error`, yang nilainya masih basi dari render sebelumnya).
+  const errorRef = useRef<string | null>(null)
 
   // Listen event dari Tauri
   useEffect(() => {
@@ -129,6 +138,7 @@ export function useUsbToken() {
     async (drive: string, pin: string): Promise<DecryptResponse | null> => {
       setIsDecrypting(true)
       setError(null)
+      errorRef.current = null
       try {
         if (IS_TAURI) {
           const response = await invoke<DecryptResponse>('decrypt_usb_token_private_key', {
@@ -144,6 +154,7 @@ export function useUsbToken() {
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err)
         setError(msg)
+        errorRef.current = msg
         return null
       } finally {
         setIsDecrypting(false)
@@ -286,6 +297,8 @@ export function useUsbToken() {
     pendingToken,
     isDecrypting,
     error,
+    /** Mirror sinkron `error` — baca ini langsung setelah decrypt gagal. */
+    errorRef,
     // Actions
     decryptPrivateKey,
     importPrivateKey,
@@ -329,20 +342,17 @@ export interface UsbCredential {
 }
 
 /** Mulai register: minta challenge dari backend */
-export async function startUsbRegister(): Promise<RegisterStartResponse | null> {
-  try {
-    const token = localStorage.getItem('tc_token')
-    const res = await fetch(apiUrl('/mfa/usb/register/start'), {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
-    })
-    const data = await res.json()
-    if (!res.ok) throw new Error(data.error || 'Gagal memulai registrasi.')
-    return data
-  } catch (err) {
-    console.error('[TrueCount] startUsbRegister error:', err)
-    return null
-  }
+export async function startUsbRegister(): Promise<RegisterStartResponse> {
+  const token = localStorage.getItem('tc_token')
+  const res = await fetch(apiUrl('/mfa/usb/register/start'), {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  const data = await res.json().catch(() => ({}))
+  // Pesan server diteruskan apa adanya (mis. 409 "sudah memiliki 1 dongle
+  // aktif" atau 403 "hanya untuk admin") supaya user tahu harus berbuat apa.
+  if (!res.ok) throw new Error(data.error || 'Gagal memulai registrasi.')
+  return data
 }
 
 /** Verifikasi register: kirim signature + public key */
@@ -351,29 +361,26 @@ export async function verifyUsbRegister(
   signatureB64: string,
   publicKeySpki: string,
   label?: string
-): Promise<{ message: string } | null> {
-  try {
-    const token = localStorage.getItem('tc_token')
-    const res = await fetch(apiUrl('/mfa/usb/register/verify'), {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        challenge_id: challengeId,
-        signature: signatureB64,
-        public_key: publicKeySpki,
-        label: label || undefined,
-      }),
-    })
-    const data = await res.json()
-    if (!res.ok) throw new Error(data.error || 'Verifikasi gagal.')
-    return data
-  } catch (err) {
-    console.error('[TrueCount] verifyUsbRegister error:', err)
-    return null
-  }
+): Promise<{ message: string }> {
+  const token = localStorage.getItem('tc_token')
+  const res = await fetch(apiUrl('/mfa/usb/register/verify'), {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({
+      challenge_id: challengeId,
+      signature: signatureB64,
+      public_key: publicKeySpki,
+      label: label || undefined,
+    }),
+  })
+  const data = await res.json().catch(() => ({}))
+  // Pesan server diteruskan (mis. 409 "Dongle ini sudah terdaftar pada admin
+  // lain") — jangan ditelan, user perlu tahu penyebabnya.
+  if (!res.ok) throw new Error(data.error || 'Verifikasi gagal.')
+  return data
 }
 
 /** Ambil daftar USB token user */

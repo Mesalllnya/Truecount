@@ -324,7 +324,7 @@ Tab **Pesan Suara** khusus admin (rekam, kirim, inbox, playback terenkripsi ChaC
 | `/pengaturan` | Login + setup | Kelola password, WebAuthn, USB token |
 | `/profil/:userId?` | Login + setup | Profil + foto ID; admin boleh lihat user lain |
 | `/server-error` | Semua | Halaman saat server/database tidak terhubung |
-| `/__server` | Desktop | Konfigurasi Client/Server/Standalone |
+| `/__server` | Desktop | Konfigurasi Client/Server + panduan menyalakan server |
 | `/usb-token-test` | Login + setup | Test USB token |
 | `/pesan-terenkripsi` | Login + setup | Pesan teks (AES/ChaCha/Vigenère) & pesan suara (admin) |
 | `/log-keamanan/:id` | Admin only | Audit log login + foto kamera |

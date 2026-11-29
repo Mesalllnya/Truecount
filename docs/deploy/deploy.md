@@ -9,7 +9,7 @@ Dokumen ini mencakup dua skenario:
 >
 > Untuk demo di laptop sendiri, langkah manual di bawah bisa diringkas dengan [`scripts/deploy-server.ps1`](../../scripts/deploy-server.ps1) - lihat [2.11 Script deploy server lokal (Windows)](#211-script-deploy-server-lokal-windows).
 >
-> **Konfigurasi client/server/standalone di aplikasi desktop:** lihat [`../desktop/desktop.md`](../desktop/desktop.md#konfigurasi-runtime-client--server--standalone).
+> **Konfigurasi client/server di aplikasi desktop:** lihat [`../desktop/desktop.md`](../desktop/desktop.md#konfigurasi-runtime-client--server).
 >
 > **Dokumen rencana (arsip):** topologi 1 laptop + client desktop ada di [`demo-server-config-plan.md`](../archive/demo-server-config-plan.md); rencana cloud/VPS ada di [`deploy-to-cloud-plan.md`](../archive/deploy-to-cloud-plan.md). Keduanya bukan acuan lagi.
 
@@ -406,7 +406,7 @@ npm run desktop:build
 Di tiap PC peserta, alamat masih bisa diubah tanpa rebuild:
 
 - Tekan **Ctrl + Shift + Alt + S**, atau jalankan `__tcServerConfig()` di DevTools console.
-- Mode **Client** = tanpa PHP lokal; mode **Server** = PHP laptop listen `0.0.0.0:8000`; mode **Standalone** = `127.0.0.1:8000`.
+- Mode **Client** = tanpa PHP lokal; mode **Server** = PHP laptop listen `0.0.0.0:8000`. Halaman `/__server` juga menampilkan langkah menyalakan server: nyalakan MySQL (XAMPP) → isi `.env` → `php database/migrate.php --seed` → jalankan backend → buka firewall → tes `/health`.
 - Tekan **Tes koneksi** untuk memastikan `/health` menjawab dan database `connected`.
 - **Simpan & sambungkan** menyimpan `app_config.json` di folder config aplikasi, lalu **langsung mencoba koneksi dari halaman itu** (3× percobaan otomatis) tanpa melempar user ke landing page — hasilnya tampil di panel Status koneksi. Tombol **Buka beranda** tersedia kalau ingin melanjutkan.
 

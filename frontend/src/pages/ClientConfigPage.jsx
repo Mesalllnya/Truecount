@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import Icon from '../components/Icon'
 import {
   defaultAppConfig,
+  devServerUrl,
   getAppConfig,
   getLanIp,
   normalizeServerUrl,
@@ -22,15 +23,106 @@ const MODES = [
     id: 'server',
     label: 'Server',
     icon: 'server',
-    hint: 'Laptop ini menjalankan PHP untuk dirinya sendiri dan client di LAN.',
-  },
-  {
-    id: 'standalone',
-    label: 'Standalone',
-    icon: 'wifi',
-    hint: 'PHP lokal hanya untuk laptop ini, tanpa akses dari PC lain.',
+    hint: 'Laptop ini menjalankan MySQL + PHP; PC lain terhubung lewat LAN.',
   },
 ]
+
+/**
+ * Halaman ini hanya menawarkan Client dan Server.
+ * Mode `standalone` lama (PHP loopback saja) dianggap Server.
+ */
+function uiMode(mode) {
+  return mode === 'client' ? 'client' : 'server'
+}
+
+const SERVER_STEPS = [
+  {
+    title: 'Nyalakan MySQL',
+    body: (
+      <>
+        Buka <strong>XAMPP Control Panel</strong> → <em>Start</em> pada{' '}
+        <strong>MySQL</strong>. Apache tidak diperlukan.
+      </>
+    ),
+  },
+  {
+    title: 'Siapkan .env',
+    body: (
+      <>
+        Di folder proyek: <code>Copy-Item .env.example .env</code>. Pastikan{' '}
+        <code>DB_HOST=127.0.0.1</code> dan <code>DB_NAME=truecount_db</code>.
+      </>
+    ),
+  },
+  {
+    title: 'Migrasi database',
+    body: (
+      <>
+        <code>php database/migrate.php --seed</code> — membuat semua tabel +
+        akun <code>admin</code> / <code>Admin@1234</code>. Aman diulang.
+      </>
+    ),
+  },
+  {
+    title: 'Jalankan backend',
+    body: (
+      <>
+        <code>php -S 0.0.0.0:8000 -t backend backend/index.php</code> dari folder
+        proyek — atau simpan mode Server ini dan aplikasi desktop menyalakannya
+        sendiri.
+      </>
+    ),
+  },
+  {
+    title: 'Buka firewall (sekali)',
+    body: (
+      <>
+        PowerShell sebagai Administrator:{' '}
+        <code>.\scripts\deploy-server.ps1 -OpenFirewall</code>. Tanpa ini PC
+        lain tidak bisa masuk.
+      </>
+    ),
+  },
+  {
+    title: 'Tes',
+    body: (
+      <>
+        Buka <code>/health</code> di browser — harus <code>status: ok</code> dan
+        database <code>connected</code>, lalu tekan <strong>Tes koneksi</strong>.
+      </>
+    ),
+  },
+]
+
+function ServerGuide() {
+  return (
+    <section className="cc-guide" aria-labelledby="cc-guide-title">
+      <div className="cc-guide-head">
+        <Icon name="server" size={16} />
+        <h2 id="cc-guide-title">Cara menyalakan server</h2>
+      </div>
+      <p className="cc-guide-lead">
+        Cukup sekali di laptop ini, lalu biarkan menyala selama pemilihan.
+      </p>
+      <ol className="cc-guide-steps">
+        {SERVER_STEPS.map((step) => (
+          <li key={step.title}>
+            <strong>{step.title}.</strong> {step.body}
+          </li>
+        ))}
+      </ol>
+      <p className="cc-guide-note">
+        <Icon name="info" size={14} />
+        <span>
+          Kalau <code>php</code> tidak dikenali, pakai path XAMPP:{' '}
+          <code>C:\xampp\php\php.exe database\migrate.php --seed</code>. Semua
+          langkah bisa diringkas:{' '}
+          <code>.\scripts\deploy-server.ps1 -Migrate -SeedAdmin -OpenFirewall</code>
+        </span>
+      </p>
+    </section>
+  )
+}
 
 function formatTime(value) {
   if (!value) return '-'
@@ -65,7 +157,10 @@ function StatusRow({ label, value, tone = 'default' }) {
 
 export default function ClientConfigPage() {
   const navigate = useNavigate()
-  const [active, setActive] = useState(() => getAppConfig())
+  const [active, setActive] = useState(() => {
+    const current = getAppConfig()
+    return { ...current, mode: uiMode(current.mode) }
+  })
 
   const [mode, setMode] = useState(active.mode)
   const [url, setUrl] = useState(active.serverUrl)
@@ -82,6 +177,9 @@ export default function ClientConfigPage() {
   const activeMode = MODES.find((item) => item.id === mode) ?? MODES[0]
   const isTesting = test.state === 'testing'
   const lanUrl = lanIp ? `http://${lanIp}:8000` : ''
+
+  // Alamat dari VITE_BACKEND_URL (.env) — hanya mode dev, '' saat build.
+  const envUrl = devServerUrl()
 
   useEffect(() => {
     document.title = 'Koneksi Server - TrueCount'
@@ -101,10 +199,13 @@ export default function ClientConfigPage() {
 
   // Mode Server: isi otomatis dengan IP LAN laptop ini, bukan localhost.
   // Hanya saat lanIp/mode berubah, supaya user tetap bisa mengetik alamat lain.
+  // Alamat dari VITE_BACKEND_URL tidak ditimpa — env menang di mode dev.
   useEffect(() => {
     if (!lanUrl || mode !== 'server') return
-    setUrl((current) => (isLoopbackUrl(current) ? lanUrl : current))
-  }, [lanUrl, mode])
+    setUrl((current) =>
+      isLoopbackUrl(current) && current !== envUrl ? lanUrl : current,
+    )
+  }, [lanUrl, mode, envUrl])
 
   function useLanAddress() {
     if (!lanUrl) return
@@ -197,7 +298,7 @@ export default function ClientConfigPage() {
 
   function handleReset() {
     const fallback = defaultAppConfig()
-    setMode(fallback.mode)
+    setMode(uiMode(fallback.mode))
     setUrl(fallback.serverUrl)
     resetTest()
   }
@@ -258,6 +359,8 @@ export default function ClientConfigPage() {
             <p className="cc-hint">{activeMode.hint}</p>
           </fieldset>
 
+          {mode === 'server' && <ServerGuide />}
+
           <div className="cc-field">
             <label htmlFor="cc-server-url">Alamat server</label>
             <div className={`cc-input-wrap${validation.ok ? '' : ' has-error'}`}>
@@ -286,6 +389,15 @@ export default function ClientConfigPage() {
             ) : (
               <p className="cc-error" id="cc-url-error" role="alert">
                 {validation.error}
+              </p>
+            )}
+            {envUrl && url.trim() === envUrl && (
+              <p className="cc-hint cc-hint--env">
+                <Icon name="code" size={14} />
+                <span>
+                  Dari <code>VITE_BACKEND_URL</code> di <code>frontend/.env</code>.
+                  Dipakai ulang tiap kali server frontend dinyalakan.
+                </span>
               </p>
             )}
             {mode === 'server' && lanUrl && (

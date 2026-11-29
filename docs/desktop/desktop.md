@@ -21,10 +21,11 @@ flowchart TB
 > **Catatan:** Rust membaca `app_config.json` saat start dan menentukan perilaku:
 > - **Client** - tidak spawn PHP; semua request ke laptop server.
 > - **Server** - spawn `php -S 0.0.0.0:8000` agar bisa diakses PC lain di LAN.
-> - **Standalone** - spawn `php -S 127.0.0.1:8000` hanya untuk laptop itu.
+> - **Standalone** - nilai lama: spawn `php -S 127.0.0.1:8000` hanya untuk laptop itu.
+>   Halaman `/__server` tidak lagi menawarkannya; config lama dibaca sebagai **Server**.
 >
 > Folder `backend/` di-bundle ke installer sebagai resource Tauri. Syarat mode
-> server/standalone: `php` terinstall dan ada di PATH.
+> server: `php` terinstall dan ada di PATH.
 
 ---
 
@@ -92,7 +93,7 @@ Hot reload React tetap berfungsi seperti biasa.
 
 ---
 
-## Konfigurasi Runtime: Client / Server / Standalone
+## Konfigurasi Runtime: Client / Server
 
 Alamat server disimpan di `app_config.json`, bukan di dalam kode. Jadi satu installer
 bisa dipakai untuk laptop server maupun PC peserta, dan alamatnya bisa diubah tanpa build ulang.
@@ -101,7 +102,7 @@ bisa dipakai untuk laptop server maupun PC peserta, dan alamatnya bisa diubah ta
 | --- | --- | --- | --- |
 | `client` | tidak dijalankan | - | PC peserta, request ke laptop server |
 | `server` | dijalankan | `0.0.0.0:8000` | Laptop penyelenggara (bisa diakses LAN) |
-| `standalone` | dijalankan | `127.0.0.1:8000` | Laptop tunggal / dev |
+| `standalone` | dijalankan | `127.0.0.1:8000` | **Nilai lama** — tidak tampil di `/__server`, diperlakukan sebagai `server` |
 
 ### Cara membuka halaman config
 
@@ -110,15 +111,15 @@ Halaman `/__server` sengaja tidak punya link di navigasi:
 - **Keyboard:** `Ctrl + Shift + Alt + S` (berlaku di route mana pun).
 - **Console DevTools:** `__tcServerConfig()`.
 
-Isi alamat (host + port saja), tekan **Tes koneksi**, lalu **Simpan & muat ulang**.
+Isi alamat (host + port saja), tekan **Tes koneksi**, lalu **Simpan & sambungkan**.
 Tes koneksi memanggil `/health` dan menampilkan `server_label`, `server_id`,
 status database, dan waktu server.
 
-Saat mode **Server** dipilih, halaman otomatis menawarkan alamat IP LAN laptop
-(lewat command Rust `get_lan_ip`, deteksi IPv4 dari routing table) dan mengganti
-`localhost` menjadi mis. `http://192.168.2.102:8000`. Tombol **Pakai** tersedia
-kalau kolom alamat diubah manual. Mode **Standalone** tetap memakai `localhost`,
-karena PHP hanya listen loopback.
+Saat mode **Server** dipilih, halaman menampilkan **panduan menyalakan server**
+(XAMPP MySQL → `.env` → migrate → jalankan backend → firewall → tes `/health`)
+dan otomatis menawarkan alamat IP LAN laptop (lewat command Rust `get_lan_ip`,
+deteksi IPv4 dari routing table), mengganti `localhost` menjadi mis.
+`http://192.168.2.102:8000`. Tombol **Pakai** tersedia kalau kolom alamat diubah manual.
 
 ### Lokasi & isi file
 
@@ -155,7 +156,8 @@ VITE_DEFAULT_SERVER_URL=http://192.168.2.102:8000
 - Production build default `client`; dev build (`npm run dev` / `desktop:dev`) default `standalone`.
 - Kalau `app_config.json` belum ada, frontend memakai `VITE_DEFAULT_SERVER_URL`.
 - Nilai yang sudah disimpan lewat halaman config menang atas default build.
-- Mode `standalone` selalu memakai `http://localhost:8000`, karena PHP hanya listen loopback.
+- Di halaman `/__server`, nilai lama `standalone` ditampilkan & disimpan sebagai `server`
+  (alamat `http://localhost:8000` otomatis diganti IP LAN saat mode Server aktif).
 
 ### Perubahan saat mode disimpan
 
@@ -168,10 +170,10 @@ VITE_DEFAULT_SERVER_URL=http://192.168.2.102:8000
    config lama tetap dipakai dan halaman `/__server` menampilkan pesan error.
 5. Mode `client` tidak menjalankan PHP sama sekali.
 
-### Syarat mode Server / Standalone (aplikasi terinstal)
+### Syarat mode Server (aplikasi terinstal)
 
 Installer **tidak** membawa `.env` (agar kredensial DB tidak ikut ke PC peserta).
-Saat mode `server`/`standalone` dipilih, Rust:
+Saat mode `server` (atau nilai lama `standalone`) dipilih, Rust:
 
 1. Menyalin folder backend dari resource installer ke folder writable:
    `%APPDATA%\com.truecount.app\backend`
@@ -322,7 +324,7 @@ Command::new("php")
     .spawn();
 ```
 
-> **Syarat mode server/standalone:** `php` harus terinstall di mesin user dan ada di PATH.
+> **Syarat mode server:** `php` harus terinstall di mesin user dan ada di PATH.
 > Bundling `php.exe` sebagai sidecar binary masih merupakan rencana (Sprint 4).
 
 ### Konfigurasi penting yang sudah diterapkan
@@ -353,7 +355,7 @@ langsung terlihat (PHP tidak ditemukan, port bentrok, atau error koneksi MySQL).
 | Aspek | Web | Desktop (Tauri) |
 | --- | --- | --- |
 | Distribusi | URL | Installer .exe/.dmg/.deb |
-| Offline | Perlu server | ✅ Mode server/standalone auto-spawn PHP (syarat: `php` ada di PATH user) |
+| Offline | Perlu server | ✅ Mode server auto-spawn PHP (syarat: `php` ada di PATH user) |
 | Update | Deploy ulang | Tauri Updater plugin |
 | Ukuran binary | - | ~6–15 MB (jauh lebih kecil dari Electron ~120 MB) |
 | Performance | Browser | WebView native OS |
@@ -367,10 +369,10 @@ langsung terlihat (PHP tidak ditemukan, port bentrok, atau error koneksi MySQL).
 
 - [x] Isi semua file icon di `src-tauri/icons/` (dari `TrueCount_logo_transparent.png`)
 - [x] Semua URL backend lewat `apiUrl()` / `appConfig.ts` (tidak ada `localhost:8000` hardcode di halaman)
-- [x] Halaman config tersembunyi `/__server` (mode client/server/standalone)
+- [x] Halaman config tersembunyi `/__server` (mode client/server + panduan menyalakan server)
 - [ ] Isi `frontend/.env` → `VITE_DEFAULT_SERVER_URL=http://<ip-laptop>:8000` sebelum build client
 - [ ] Ganti `identifier` di `tauri.conf.json` jika dipublikasikan (`com.namakamu.truecount`)
-- [ ] Pastikan `php` terinstall & ada di PATH mesin target (mode server/standalone)
+- [ ] Pastikan `php` terinstall & ada di PATH mesin target (mode server)
 - [ ] `npm run build` berhasil tanpa error sebelum `desktop:build`
 - [ ] Test di OS target sebelum distribusi
 

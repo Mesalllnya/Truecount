@@ -120,11 +120,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [fetchUser]);
 
   /** Logout - clear everything and redirect to login */
-  const logout = useCallback(() => {
+  const logout = useCallback(async () => {
     // Jaminan kamera mati saat logout (issue #54): hentikan SEMUA stream yang
     // mungkin masih hidup/bocor dari sesi berjalan SEBELUM state dibersihkan,
     // supaya LED kamera tidak tertinggal menyala.
     stopAllCameraStreams();
+
+    // Panggil API logout untuk hapus sesi di server
+    const storedToken = getStoredToken();
+    if (storedToken) {
+      try {
+        await fetch(apiUrl('/auth/logout'), {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${storedToken}` },
+        });
+      } catch (err) {
+        console.warn('[Auth] Logout API call failed:', err);
+        // Lanjutkan cleanup lokal meski API gagal
+      }
+    }
+
     clearAuthStorage();
     setToken(null);
     setUser(null);

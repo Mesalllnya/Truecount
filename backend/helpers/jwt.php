@@ -30,13 +30,19 @@ if (!function_exists('base64UrlDecode')) {
  *
  * @param array $payload  Data yang dimasukkan ke token (jangan taruh password).
  * @param int   $expire   Override durasi (detik). Default: JWT_EXPIRE dari config.
+ * @param string|null $sid Session ID (UUID v4). Jika disediakan, dimasukkan sebagai klaim 'sid'.
  */
-function generateJwt(array $payload, int $expire = 0): string
+function generateJwt(array $payload, int $expire = 0, ?string $sid = null): string
 {
     $header = base64UrlEncode(json_encode(['alg' => 'HS256', 'typ' => 'JWT']));
 
     $payload['iat'] = time();
     $payload['exp'] = time() + ($expire ?: JWT_EXPIRE);
+
+    // Tambahkan session ID jika disediakan
+    if ($sid !== null) {
+        $payload['sid'] = $sid;
+    }
 
     $body = base64UrlEncode(json_encode($payload));
 

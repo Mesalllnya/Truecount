@@ -209,16 +209,41 @@ if (!$user || !(bool)$user['is_active']) {
     jsonResponse(['error' => 'Akun tidak aktif.'], 403);
 }
 
-// ── 8. Log successful attempt with photo ───────────────────────────
+// ── 8. Buat sesi tunggal (single session per account) ─────────────
+$sid = bin2hex(random_bytes(16)); // UUID v4 hex 32 chars
+
+// Bersihkan sesi kedaluwarsa sebelum insert
+$db->exec('DELETE FROM `user_sessions` WHERE `expires_at` < NOW()');
+
+$expiresAt = date('Y-m-d H:i:s', time() + JWT_EXPIRE);
+$ip = $_SERVER['REMOTE_ADDR'] ?? null;
+$userAgent = $_SERVER['HTTP_USER_AGENT'] ?? null;
+
+try {
+    $stmt = $db->prepare(
+        'INSERT INTO `user_sessions` (`id`, `user_id`, `created_at`, `expires_at`, `ip_address`, `user_agent`)
+         VALUES (?, ?, NOW(), ?, ?, ?)'
+    );
+    $stmt->execute([$sid, $userId, $expiresAt, $ip, $userAgent]);
+} catch (PDOException $e) {
+    // Duplicate key = user sudah punya sesi aktif
+    if ($e->getCode() === '23000') {
+        logAuthAttempt($db, $user['username'], 'webauthn', false, 'Already logged in elsewhere', $photoPath);
+        jsonResponse(['error' => 'Akun Anda sudah login di perangkat lain. Silakan logout terlebih dahulu.'], 401);
+    }
+    throw $e;
+}
+
+// ── 9. Log successful attempt with photo ───────────────────────────
 logAuthAttempt($db, $user['username'], 'webauthn', true, null, $photoPath);
 
-// ── 9. Generate JWT token ──────────────────────────────────────────
+// ── 10. Generate JWT token dengan sid ──────────────────────────────
 $token = generateJwt([
     'sub' => $user['id'],
     'username' => $user['username'],
     'email' => $user['email'],
     'role' => $user['role'],
-]);
+], 0, $sid);
 
 jsonResponse([
     'message' => 'Login dengan WebAuthn berhasil.',

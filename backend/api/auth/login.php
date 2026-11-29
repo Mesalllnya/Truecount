@@ -8,6 +8,9 @@
  *
  * Response 200:
  *   { "message": "Login berhasil.", "token": "...", "user": { id, username, email, role } }
+ * 
+ * Response 401 (sudah login di perangkat lain):
+ *   { "error": "Akun Anda sudah login di perangkat lain. Silakan logout terlebih dahulu." }
  */
 
 require_once __DIR__ . '/../../helpers/response.php';
@@ -79,13 +82,39 @@ if (!(bool)$user['is_active']) {
     jsonResponse(['error' => 'Akun Anda telah dinonaktifkan. Hubungi administrator.'], 403);
 }
 
-// ── Buat token JWT ────────────────────────────────────────
+// ── Buat sesi tunggal (single session per account) ────────
+$userId = (int)$user['id'];
+$sid = bin2hex(random_bytes(16)); // UUID v4 hex 32 chars
+
+// Bersihkan sesi kedaluwarsa sebelum insert
+$db->exec('DELETE FROM `user_sessions` WHERE `expires_at` < NOW()');
+
+$expiresAt = date('Y-m-d H:i:s', time() + JWT_EXPIRE);
+$ip = $_SERVER['REMOTE_ADDR'] ?? null;
+$userAgent = $_SERVER['HTTP_USER_AGENT'] ?? null;
+
+try {
+    $stmt = $db->prepare(
+        'INSERT INTO `user_sessions` (`id`, `user_id`, `created_at`, `expires_at`, `ip_address`, `user_agent`)
+         VALUES (?, ?, NOW(), ?, ?, ?)'
+    );
+    $stmt->execute([$sid, $userId, $expiresAt, $ip, $userAgent]);
+} catch (PDOException $e) {
+    // Duplicate key = user sudah punya sesi aktif
+    if ($e->getCode() === '23000') {
+        logAuthAttempt($db, $identifier, 'password', false, 'Already logged in elsewhere', $photoPath);
+        jsonResponse(['error' => 'Akun Anda sudah login di perangkat lain. Silakan logout terlebih dahulu.'], 401);
+    }
+    throw $e;
+}
+
+// ── Buat token JWT dengan sid ─────────────────────────────
 $token = generateJwt([
     'sub'      => $user['id'],
     'username' => $user['username'],
     'email'    => $user['email'],
     'role'     => $user['role'],
-]);
+], 0, $sid);
 
 // Log successful attempt with photo
 logAuthAttempt($db, $identifier, 'password', true, null, $photoPath);

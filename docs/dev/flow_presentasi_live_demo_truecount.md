@@ -100,7 +100,7 @@ flowchart LR
 - **Poin Tekanan:** Saat pemilihan ditutup (`POST /elections/blockchain/seal`), sistem menghitung **Merkle Root** dari seluruh surat suara terenkripsi. Perubahan 1 baris suara di database langsung mengubah Merkle Root dan memutus validitas rantai.
 
 ### Slide 13 — Aplikasi Desktop Tauri v2 Lintas Perangkat
-- **Visual:** Tiga mode operasional (**Mode Client**, **Mode Server**, **Mode Standalone**) dan keunggulan WebView Native ($\approx 6\text{–}15\text{ MB}$).
+- **Visual:** Dua mode operasional (**Mode Client**, **Mode Server**) dan keunggulan WebView Native ($\approx 6\text{–}15\text{ MB}$).
 - **Poin Tekanan:** Laptop panitia otomatis menyalakan server PHP `0.0.0.0:8000` saat aplikasi dibuka, sementara PC bilik suara terhubung lewat LAN tanpa instalasi PHP maupun konfigurasi HTTPS lokal untuk akses kamera.
 
 ### Slide 14 — Penutup & Transisi Live Demo
@@ -169,6 +169,6 @@ Alur demonstrasi dirancang berurutan dari persiapan panitia hingga audit akhir a
 
 ## 7. Rencana Cadangan (Mitigasi Risiko Saat Demo)
 
-- **Jika koneksi LAN antar-laptop terhambat:** Jalankan demo penuh pada **1 laptop** dalam mode **Standalone** (`127.0.0.1:8000`) menggunakan aplikasi desktop untuk Pemilih + jendela browser untuk Admin.
+- **Jika koneksi LAN antar-laptop terhambat:** Jalankan demo penuh pada **1 laptop** dalam mode **Server** dengan alamat `http://localhost:8000` (PHP tetap listen `0.0.0.0:8000`), memakai aplikasi desktop untuk Pemilih + jendela browser untuk Admin.
 - **Jika webcam sedang terkunci proses lain:** Gunakan tombol ganti kamera di halaman `/masuk` untuk beralih ke perangkat kamera sekunder, atau tutup paksa proses yang memakai kamera lewat Task Manager.
 - **Jika file token USB sebelumnya masih tertinggal di flashdisk:** Gunakan opsi timpa token lama saat membuat token baru di aplikasi, atau hapus file tersembunyi `.truecount_token` di root flashdisk sebelum demo dimulai.

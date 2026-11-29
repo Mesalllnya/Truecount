@@ -228,7 +228,7 @@ frontend/src/pages/
   UserProfilePage.jsx + .css    - Halaman profil (/profil/:userId?): data profil, foto KTP/SIM terenkripsi + lightbox, form permintaan perubahan data ke admin
   UsbTokenTestPage.jsx + .css  - Halaman test USB token (/usb-token-test): deteksi, decrypt, challenge-response
   AboutPage.jsx                - Halaman tentang aplikasi (/tentang): informasi proyek, tim, stack teknologi
-  ClientConfigPage.jsx + .css  - Halaman konfigurasi server desktop (/__server): mode Client/Server/Standalone, tes koneksi, simpan & sambungkan
+  ClientConfigPage.jsx + .css  - Halaman konfigurasi server desktop (/__server): mode Client/Server + panduan menyalakan server (XAMPP, migrate, jalankan backend, firewall), tes koneksi, simpan & sambungkan
   ServerErrorPage.jsx          - Halaman /server-error saat backend/database tidak dapat dihubungi
   ResultsPage.jsx + .css       - Halaman hasil pemilihan (/hasil/:id): tally suara, verifikasi blockchain, statistik partisipasi
   EncryptedMessagesPage.jsx    - Halaman pesan terenkripsi (/pesan-terenkripsi): halaman bertab **Pesan Teks** (enkripsi/dekripsi) + **Pesan Suara** (admin), sinkron dengan `?tab=teks|suara`
@@ -289,7 +289,7 @@ database/migrate.php              - php database/migrate.php [--seed] [--fresh]
 | Path | Komponen | Keterangan |
 | --- | --- | --- |
 | `/` | `LandingPage` | Halaman utama |
-| `/__server` | `ClientConfigPage` | Konfigurasi runtime desktop (Client/Server/Standalone) — juga dibuka via Ctrl+Shift+Alt+S |
+| `/__server` | `ClientConfigPage` | Konfigurasi runtime desktop (Client/Server — mode `standalone` lama otomatis dianggap Server) — juga dibuka via Ctrl+Shift+Alt+S |
 | `/tentang` | `AboutPage` | Halaman tentang aplikasi (proyek, tim, stack) |
 | `/masuk` | `LoginPage` | Login + tombol "Daftar dengan undangan" (→ `/daftar`) untuk alur desktop |
 | `/daftar` | `RegisterPage` | Pendaftaran - invite-only, via query `?undangan=<token>` ATAU tempel link/kode undangan manual. Setelah token valid: **step 1 foto KTP/SIM** (wajib) → **step 2 detail akun** dengan validasi inline + cek username |
@@ -1283,3 +1283,8 @@ Saat menambahkan endpoint baru, selalu update:
     - **Frontend:** `LoginPage.jsx` → opsi "Dongle Keamanan", polling scan USB 2 detik, dan default method hanya aktif saat `role === 'admin'` dari `/auth/security-status`; `SecuritySetupPage.tsx` → tombol & langkah dongle dirender hanya untuk admin; `ProfileSettingsPage.jsx` → tab "USB Token" difilter admin-only.
     - **Efek samping untuk data lama:** voter yang credential-nya cuma dongle kini `has_dongle=false` → dipaksa setup Windows Hello di login berikutnya. Credential dongle non-admin yang masih tersisa di DB tidak bisa dipakai login (ditolak 403) — aman, tapi bisa di-revoke manual untuk rapi.
     - **Test:** `tests/usb_register_e2e_test.php` mendukung env `TC_TEST_BASE` dan otomatis revoke dongle aktif sebelum register (karena aturan maks-1). Skrip tes aturan (register pertama 201 → daftar lagi 409 → lintas-admin 409 → setelah revoke 200) dijalankan terhadap backend lokal `:8010` maupun Docker `:8000`.
+
+38. **Halaman `/__server`: Standalone dihapus + panduan menyalakan server** (29 Nov 2026) - `ClientConfigPage` sekarang hanya menawarkan **Client** dan **Server**.
+    - Mode `standalone` tetap dikenali di `appConfig.ts`/Rust sebagai nilai lama (default dev), tetapi halaman menampilkannya sebagai **Server** dan menyimpannya sebagai `server` (`uiMode()` di `ClientConfigPage.jsx`). Jangan hapus dukungan `standalone` di Rust tanpa memigrasikan `app_config.json` lama.
+    - Saat mode Server aktif, form menampilkan `ServerGuide` (`SERVER_STEPS`): nyalakan MySQL XAMPP → isi `.env` → `php database/migrate.php --seed` → jalankan `php -S 0.0.0.0:8000 -t backend backend/index.php` (atau biarkan Tauri spawn) → `.\scripts\deploy-server.ps1 -OpenFirewall` → tes `/health`. Gaya: `.cc-guide*` di `ClientConfigPage.css`, grid mode jadi 2 kolom.
+    - `npm run build` sukses setelah perubahan; tidak ada perubahan backend/API.

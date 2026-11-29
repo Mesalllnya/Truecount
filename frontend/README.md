@@ -17,6 +17,24 @@ npm run dev:full   # PHP backend + Vite sekaligus
 npm run dev         # Vite saja (backend harus jalan terpisah)
 ```
 
+### Alamat backend saat dev
+
+Salin `.env.example` ke `.env`, lalu isi `VITE_BACKEND_URL`:
+
+```env
+VITE_BACKEND_URL=http://localhost:8000
+```
+
+Nilainya dipakai **begitu server frontend dinyalakan**:
+
+- jadi alamat backend aktif — menang atas config tersimpan di localStorage /
+  `app_config.json`, jadi mengganti `.env` langsung terasa tanpa hapus config lama;
+- otomatis terisi di halaman `/__server` (dengan penanda "Dari `VITE_BACKEND_URL`");
+- jadi target proxy Vite untuk route `/auth`, `/elections`, `/health`, dll.
+
+Variabel ini hanya mode dev — build production mengabaikannya. Alamat server
+untuk build tetap lewat `VITE_DEFAULT_SERVER_URL`.
+
 ## Build
 
 ```bash

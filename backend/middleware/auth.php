@@ -10,7 +10,8 @@
  */
 
 require_once __DIR__ . '/../helpers/jwt.php';
-require_once __DIR__ . '/../helpers/response.php';  // sudah di-include sebelumnya biasanya, tapi aman di-require_once
+require_once __DIR__ . '/../helpers/response.php';
+require_once __DIR__ . '/../config/database.php';
 
 /**
  * Ambil token dari header Authorization: Bearer <token>
@@ -31,9 +32,29 @@ function getBearerToken(): ?string
 }
 
 /**
+ * Validasi sesi di database berdasarkan session ID (sid).
+ * Mengembalikan true jika sesi valid dan aktif.
+ */
+function validateSession(string $sid, int $userId): bool
+{
+    $db = getDB();
+    
+    // Bersihkan sesi kedaluwarsa (lazy cleanup)
+    $db->exec('DELETE FROM `user_sessions` WHERE `expires_at` < NOW()');
+    
+    $stmt = $db->prepare(
+        'SELECT 1 FROM `user_sessions` 
+         WHERE `id` = ? AND `user_id` = ? AND `revoked_at` IS NULL AND `expires_at` > NOW() 
+         LIMIT 1'
+    );
+    $stmt->execute([$sid, $userId]);
+    return (bool)$stmt->fetch();
+}
+
+/**
  * Paksa autentikasi. Jika token tidak valid / tidak ada, langsung 401 dan exit.
  *
- * @return array  JWT payload (sub, username, email, role, iat, exp)
+ * @return array  JWT payload (sub, username, email, role, iat, exp, sid)
  */
 function requireAuth(): array
 {
@@ -47,6 +68,19 @@ function requireAuth(): array
 
     if ($payload === false) {
         jsonResponse(['error' => 'Token tidak valid atau sudah kedaluwarsa.'], 401);
+    }
+
+    // Validasi session ID (sid) - token lama tanpa sid dianggap tidak valid
+    $sid = $payload['sid'] ?? null;
+    $userId = $payload['sub'] ?? null;
+
+    if ($sid === null || $userId === null) {
+        jsonResponse(['error' => 'Sesi tidak valid atau sudah berakhir. Silakan login kembali.'], 401);
+    }
+
+    // Cek sesi di database
+    if (!validateSession($sid, (int)$userId)) {
+        jsonResponse(['error' => 'Sesi tidak valid atau sudah berakhir. Silakan login kembali.'], 401);
     }
 
     return $payload;

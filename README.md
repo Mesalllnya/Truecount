@@ -11,7 +11,7 @@ Secure e-voting system untuk pemilihan akademik. Tersedia sebagai aplikasi web d
 - [x] Autentikasi multi-faktor (WebAuthn / Windows Hello, token USB — token USB khusus role admin)
 - [x] Audit blockchain untuk integritas suara
 - [x] Kamera aman untuk verifikasi identitas saat login
-- [x] Mode server / standalone untuk demo jaringan lokal
+- [x] Mode server untuk demo jaringan lokal
 - [x] Backend PHP 8.1+ native, tanpa framework
 
 ## Dokumentasi

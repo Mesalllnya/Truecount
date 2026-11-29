@@ -34,10 +34,38 @@ const BUILD_SERVER_URL: string =
     : ((import.meta.env.VITE_DEFAULT_SERVER_URL as string | undefined)?.trim() ||
       'http://localhost:8000')
 
+/** Normalisasi alamat backend dari .env; '' kalau kosong atau tidak valid. */
+function resolveDevBackendUrl(raw: string | undefined): string {
+  const value = (raw ?? '').trim()
+  if (!value) return ''
+
+  const normalized = normalizeServerUrl(value)
+  if (!normalized.ok) {
+    console.warn(`[appConfig] VITE_BACKEND_URL tidak valid, diabaikan: ${value} — ${normalized.error}`)
+    return ''
+  }
+  return normalized.url
+}
+
+/**
+ * Alamat backend dari `frontend/.env` (`VITE_BACKEND_URL`) — mode dev saja.
+ *
+ * Dipakai begitu server frontend dinyalakan: menang atas config tersimpan di
+ * localStorage maupun `app_config.json`, sehingga halaman `/__server` langsung
+ * terisi dari .env tanpa perlu menghapus config lama. Build production selalu
+ * memakai '' sehingga perilaku build tidak berubah.
+ */
+const DEV_SERVER_URL: string = import.meta.env.DEV
+  ? resolveDevBackendUrl(import.meta.env.VITE_BACKEND_URL)
+  : ''
+
 export const isTauri =
   typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 
-let config: AppConfig = { mode: BUILD_MODE, serverUrl: BUILD_SERVER_URL }
+let config: AppConfig = {
+  mode: BUILD_MODE,
+  serverUrl: DEV_SERVER_URL || BUILD_SERVER_URL,
+}
 
 function coerceMode(value: unknown): AppMode {
   return value === 'server' || value === 'standalone' || value === 'client'
@@ -99,6 +127,9 @@ export function normalizeServerUrl(
  * Muat config sebelum React render.
  * Di Tauri: baca app_config.json lewat command Rust.
  * Di browser: pakai localStorage (untuk dev).
+ *
+ * Mode dev: `VITE_BACKEND_URL` dari .env menang atas config tersimpan,
+ * sehingga mengganti .env langsung terasa begitu server frontend dinyalakan.
  */
 export async function loadAppConfig(): Promise<AppConfig> {
   if (isTauri) {
@@ -110,14 +141,14 @@ export async function loadAppConfig(): Promise<AppConfig> {
         const normalized = normalizeServerUrl(url)
         config = {
           mode: coerceMode(stored.mode),
-          serverUrl: normalized.ok ? normalized.url : url,
+          serverUrl: DEV_SERVER_URL || (normalized.ok ? normalized.url : url),
         }
         writeStorage(config)
         return config
       }
 
       // Belum pernah dikonfigurasi: pakai default build lalu simpan sekali.
-      config = { mode: BUILD_MODE, serverUrl: BUILD_SERVER_URL }
+      config = { mode: BUILD_MODE, serverUrl: DEV_SERVER_URL || BUILD_SERVER_URL }
       await invoke('set_app_config', { config }).catch(() => undefined)
       writeStorage(config)
       return config
@@ -126,7 +157,11 @@ export async function loadAppConfig(): Promise<AppConfig> {
     }
   }
 
-  config = readStorage() ?? { mode: BUILD_MODE, serverUrl: BUILD_SERVER_URL }
+  const stored = readStorage()
+  config = {
+    mode: stored?.mode ?? BUILD_MODE,
+    serverUrl: DEV_SERVER_URL || stored?.serverUrl || BUILD_SERVER_URL,
+  }
   writeStorage(config)
   return config
 }
@@ -151,7 +186,15 @@ export async function saveAppConfig(next: AppConfig): Promise<void> {
 }
 
 export function defaultAppConfig(): AppConfig {
-  return { mode: BUILD_MODE, serverUrl: BUILD_SERVER_URL }
+  return { mode: BUILD_MODE, serverUrl: DEV_SERVER_URL || BUILD_SERVER_URL }
+}
+
+/**
+ * Alamat backend dari `VITE_BACKEND_URL` (mode dev saja, '' saat build).
+ * Dipakai halaman `/__server` untuk menandai bahwa isian berasal dari .env.
+ */
+export function devServerUrl(): string {
+  return DEV_SERVER_URL
 }
 
 /** IP LAN laptop ini (IPv4) untuk saran alamat server. */

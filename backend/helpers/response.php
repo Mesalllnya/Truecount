@@ -34,7 +34,15 @@ $isPrivateOrigin = (bool) preg_match(
     $origin
 );
 
-$allowOrigin = (in_array($origin, $allowedOrigins, true) || $isLocalOrigin || $isPrivateOrigin)
+// Origin dari Cloudflare Tunnel (trycloudflare.com) - untuk demo external
+$isCloudflareTunnel = (bool) preg_match(
+    '#^https?://([a-z0-9-]+\.)*trycloudflare\.com/?$#i',
+    $origin
+);
+
+error_log("[CORS DEBUG] origin='$origin', local=$isLocalOrigin, private=$isPrivateOrigin, cf=$isCloudflareTunnel, allow=$allowOrigin");
+
+$allowOrigin = (in_array($origin, $allowedOrigins, true) || $isLocalOrigin || $isPrivateOrigin || $isCloudflareTunnel)
     ? $origin
     : FRONTEND_ORIGIN;
 

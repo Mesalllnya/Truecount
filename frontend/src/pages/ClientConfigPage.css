@@ -133,7 +133,6 @@
 
 .cc-current-dot[data-mode='client'] { background: var(--cc-red); }
 .cc-current-dot[data-mode='server'] { background: var(--cc-green); }
-.cc-current-dot[data-mode='standalone'] { background: var(--cc-amber); }
 
 .cc-current-label {
   display: block;
@@ -200,7 +199,7 @@
 
 .cc-modes {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.5rem;
 }
 
@@ -300,6 +299,19 @@
   padding: 0.1rem 0.3rem;
 }
 
+/* Penanda isian berasal dari VITE_BACKEND_URL di frontend/.env (mode dev). */
+.cc-hint--env {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4rem;
+}
+
+.cc-hint--env svg {
+  flex: none;
+  margin-top: 0.15rem;
+  color: var(--cc-muted);
+}
+
 .cc-lan-hint {
   display: flex;
   flex-wrap: wrap;
@@ -327,6 +339,106 @@
 .cc-lan-use:focus-visible {
   outline: 2px solid var(--cc-red);
   outline-offset: 2px;
+}
+
+/* ── Panduan menyalakan server ──────────────────────────── */
+.cc-guide {
+  border: 1px solid var(--cc-border);
+  border-radius: 12px;
+  background: #fbfbf9;
+  padding: 1rem 1.1rem;
+  animation: ccResultIn 0.24s var(--cc-ease) both;
+}
+
+.cc-guide-head {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.cc-guide-head svg {
+  color: var(--cc-red);
+  flex: none;
+}
+
+.cc-guide-head h2 {
+  font-size: 0.875rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.cc-guide-lead {
+  margin-top: 0.35rem;
+  font-size: 0.8125rem;
+  color: var(--cc-muted);
+  line-height: 1.5;
+}
+
+.cc-guide-steps {
+  counter-reset: cc-step;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  margin: 0.8rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cc-guide-steps li {
+  counter-increment: cc-step;
+  position: relative;
+  padding-left: 1.85rem;
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  color: #2c2c2a;
+}
+
+.cc-guide-steps li::before {
+  content: counter(cc-step);
+  position: absolute;
+  left: 0;
+  top: 0.08rem;
+  display: grid;
+  place-items: center;
+  width: 1.3rem;
+  height: 1.3rem;
+  border-radius: 50%;
+  background: var(--cc-ink);
+  color: #ffffff;
+  font-size: 0.6875rem;
+  font-weight: 700;
+}
+
+.cc-guide-steps strong {
+  font-weight: 700;
+  color: var(--cc-ink);
+}
+
+.cc-guide-steps code,
+.cc-guide-note code {
+  font-family: ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', monospace;
+  font-size: 0.75rem;
+  background: #f0f0ec;
+  border: 1px solid #e6e6e1;
+  border-radius: 5px;
+  padding: 0.05rem 0.3rem;
+  overflow-wrap: anywhere;
+}
+
+.cc-guide-note {
+  display: flex;
+  gap: 0.4rem;
+  margin-top: 0.85rem;
+  padding-top: 0.7rem;
+  border-top: 1px dashed var(--cc-border);
+  font-size: 0.78rem;
+  color: var(--cc-muted);
+  line-height: 1.55;
+}
+
+.cc-guide-note svg {
+  flex: none;
+  margin-top: 0.1rem;
 }
 
 .cc-error {

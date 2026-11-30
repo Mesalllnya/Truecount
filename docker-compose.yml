@@ -53,6 +53,15 @@ services:
       RUN_MIGRATIONS: ${RUN_MIGRATIONS:-true}
       RUN_SEED: ${RUN_SEED:-false}
       DB_WAIT_ATTEMPTS: ${DB_WAIT_ATTEMPTS:-60}
+      # NEAR anchor (Issue #79) — sidecar berjalan di HOST, bukan container.
+      # Lihat .env.docker bagian NEAR_ANCHOR untuk catatan host.docker.internal.
+      NEAR_ANCHOR_ENABLED: ${NEAR_ANCHOR_ENABLED:-true}
+      NEAR_ANCHOR_URL: ${NEAR_ANCHOR_URL:-http://host.docker.internal:8787}
+      NEAR_ANCHOR_TIMEOUT: ${NEAR_ANCHOR_TIMEOUT:-30}
+    # Agar container bisa mencapai sidecar yang jalan di mesin host
+    # (khusus Linux; Docker Desktop Windows/Mac sudah punya bawaan).
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "${BACKEND_PORT:-8000}:80"
     volumes:

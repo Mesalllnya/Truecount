@@ -5,8 +5,9 @@
 
 .DESCRIPTION
     Script ini melakukan preflight, menyiapkan .env, menjalankan migrasi,
-    membuka firewall (opsional), lalu menyalakan PHP API agar bisa diakses
-    client desktop di jaringan lokal.
+    membuka firewall (opsional), lalu menyalakan PHP API dan sidecar NEAR
+    anchor (bila Node.js tersedia) agar bisa diakses client desktop di
+    jaringan lokal.
 
     Tanpa parameter, script hanya memeriksa prasyarat dan menyalakan server
     memakai konfigurasi .env yang sudah ada.
@@ -32,6 +33,10 @@
 
 .PARAMETER SkipChecks
     Lewati pemeriksaan ekstensi PHP dan status MySQL. Tidak disarankan.
+
+.PARAMETER SkipSidecar
+    Jangan menyalakan sidecar NEAR anchor (port 8787). Anchor on-chain
+    berstatus pending; seal election tetap jalan.
 
 .PARAMETER Force
     Izinkan menghentikan proses yang memakai port.
@@ -71,6 +76,7 @@ param(
     [switch]$BuildFrontend,
     [switch]$OpenFirewall,
     [switch]$SkipChecks,
+    [switch]$SkipSidecar,
     [switch]$Force,
     [switch]$RecreateEnv,
     [switch]$CheckOnly,
@@ -614,6 +620,88 @@ function Enable-FirewallRule {
 }
 
 # ---------------------------------------------------------------------------
+# NEAR anchor sidecar (Issue #79)
+# ---------------------------------------------------------------------------
+
+$script:SidecarPort = 8787
+$script:SidecarDir  = Join-Path $script:Root 'sidecar'
+
+function Start-AnchorSidecar {
+    if ($SkipSidecar) {
+        Write-Step 'Sidecar NEAR anchor dilewati (-SkipSidecar).'
+        return $null
+    }
+
+    $envMap  = Read-EnvMap $script:EnvPath
+    $enabled = if ($envMap.ContainsKey('NEAR_ANCHOR_ENABLED')) { $envMap['NEAR_ANCHOR_ENABLED'] } else { 'true' }
+
+    if ($enabled -eq 'false') {
+        Write-Step 'Anchor on-chain dimatikan (NEAR_ANCHOR_ENABLED=false).'
+        return $null
+    }
+
+    Write-Step 'Menyiapkan sidecar NEAR anchor'
+
+    if (-not (Test-Exe 'node')) {
+        Write-Warn 'node tidak ditemukan di PATH — sidecar tidak dijalankan.'
+        Write-Warn 'Anchor on-chain berstatus pending; seal election tetap jalan.'
+        return $null
+    }
+
+    $existing = Get-PortOwner $script:SidecarPort
+    if ($existing) {
+        Write-Ok "Port $script:SidecarPort sudah dipakai PID $($existing.Id) ($($existing.Name)) — memakai sidecar yang sudah berjalan."
+        return $null
+    }
+
+    $sidecarEnv = Join-Path $script:SidecarDir '.env'
+    if (-not (Test-Path -LiteralPath $sidecarEnv)) {
+        Write-Warn 'sidecar/.env belum ada (kunci privat NEAR) — anchor pending sampai diisi.'
+        Write-Warn 'Salin sidecar/.env.example ke sidecar/.env lalu isi (docs/dev/near-anchor.md).'
+    }
+
+    $modules = Join-Path $script:SidecarDir 'node_modules'
+    if (-not (Test-Path -LiteralPath $modules)) {
+        Write-Host '    Menginstall dependency sidecar (npm install)...'
+        Push-Location $script:SidecarDir
+        try {
+            & npm install | Out-Null
+            if ($LASTEXITCODE -ne 0) {
+                Write-Warn 'npm install sidecar gagal — sidecar tidak dijalankan (anchor pending).'
+                return $null
+            }
+        }
+        finally {
+            Pop-Location
+        }
+    }
+
+    $sidecar = Start-Process `
+        -FilePath 'node' `
+        -ArgumentList 'src/server.js' `
+        -WorkingDirectory $script:SidecarDir `
+        -NoNewWindow `
+        -PassThru
+
+    Start-Sleep -Milliseconds 700
+
+    if ($sidecar.HasExited) {
+        Write-Warn 'Sidecar langsung berhenti — cek dengan menjalankan manual: cd sidecar; npm start.'
+        return $null
+    }
+
+    Write-Ok "Sidecar berjalan (PID $($sidecar.Id)) di http://127.0.0.1:$($script:SidecarPort)/health."
+    return $sidecar
+}
+
+function Stop-AnchorSidecar($Process) {
+    if ($Process -and -not $Process.HasExited) {
+        Stop-Process -Id $Process.Id -Force -ErrorAction SilentlyContinue
+        Write-Ok 'Sidecar NEAR anchor dihentikan.'
+    }
+}
+
+# ---------------------------------------------------------------------------
 # Server lifecycle
 # ---------------------------------------------------------------------------
 
@@ -652,7 +740,8 @@ function Get-LanIPv4 {
 }
 
 function Start-DemoServer {
-    $lanIp = Get-LanIPv4
+    $lanIp   = Get-LanIPv4
+    $sidecar = Start-AnchorSidecar
 
     Write-Host ""
     Write-Host "================= TrueCount Demo Server =================" -ForegroundColor Cyan
@@ -729,6 +818,8 @@ function Start-DemoServer {
             Write-Host ""
             Write-Ok 'Server dihentikan.'
         }
+
+        Stop-AnchorSidecar $sidecar
     }
 }
 
@@ -737,18 +828,32 @@ function Stop-DemoServer {
 
     if (-not $owner) {
         Write-Ok "Tidak ada server yang listen di port $Port."
-        return
+    }
+    else {
+        Write-Step "Menghentikan PID $($owner.Id) ($($owner.Name)) di port $Port"
+        Stop-Process -Id $owner.Id -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 700
+
+        if (Get-PortOwner $Port) {
+            throw "Gagal menghentikan proses di port $Port."
+        }
+
+        Write-Ok 'Server dihentikan.'
     }
 
-    Write-Step "Menghentikan PID $($owner.Id) ($($owner.Name)) di port $Port"
-    Stop-Process -Id $owner.Id -Force -ErrorAction SilentlyContinue
-    Start-Sleep -Milliseconds 700
+    $sidecarOwner = Get-PortOwner $script:SidecarPort
 
-    if (Get-PortOwner $Port) {
-        throw "Gagal menghentikan proses di port $Port."
+    if ($sidecarOwner) {
+        Write-Step "Menghentikan sidecar PID $($sidecarOwner.Id) ($($sidecarOwner.Name)) di port $($script:SidecarPort)"
+        Stop-Process -Id $sidecarOwner.Id -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 700
+
+        if (Get-PortOwner $script:SidecarPort) {
+            throw "Gagal menghentikan sidecar di port $($script:SidecarPort)."
+        }
+
+        Write-Ok 'Sidecar dihentikan.'
     }
-
-    Write-Ok 'Server dihentikan.'
 }
 
 # ---------------------------------------------------------------------------

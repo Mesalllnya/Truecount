@@ -10,6 +10,10 @@ node_modules
 **/node_modules
 **/dist
 
+# Artefak build sidecar NEAR (kontrak Rust) — besar & tak perlu di image
+sidecar/contract/target
+sidecar/node_modules
+
 # Data runtime user
 backend/storage
 backend/uploads

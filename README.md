@@ -24,6 +24,7 @@ Secure e-voting system untuk pemilihan akademik. Tersedia sebagai aplikasi web d
 | [`docs/admin/PANDUAN_ADMIN.md`](docs/admin/PANDUAN_ADMIN.md) | Panduan operasional admin dan panitia |
 | [`docs/dev/knowledge_transfer.md`](docs/dev/knowledge_transfer.md) | Konteks lengkap untuk AI dan onboarding |
 | [`docs/dev/user-flow.md`](docs/dev/user-flow.md) | Alur pengguna per peran + diagram Mermaid |
+| [`docs/dev/near-anchor.md`](docs/dev/near-anchor.md) | Anchor Merkle root ke NEAR testnet (audit blockchain nyata) |
 | [`docs/archive/README.md`](docs/archive/README.md) | Dokumen rencana yang sudah selesai/ditunda (arsip) |
 
 ## Cara Kerja
@@ -165,8 +166,9 @@ Base URL: `http://localhost:8000`
 | DELETE | `/elections/:id/voters/:userId` | JWT (admin) | Keluarkan voter dari pemilihan |
 | GET | `/elections/:id/results` | JWT | Hasil tally pemilihan |
 | POST | `/elections/:id/vote` | JWT | Kirim suara (voter) |
-| POST | `/elections/blockchain/seal` | JWT (admin) | Seal block blockchain |
-| GET | `/elections/blockchain/verify` | JWT | Verifikasi integritas blockchain |
+| POST | `/elections/blockchain/seal` | JWT (admin) | Seal block blockchain + anchor ke NEAR testnet |
+| GET | `/elections/blockchain/verify` | JWT | Verifikasi integritas blockchain (lokal + on-chain) |
+| POST | `/elections/blockchain/anchor` | JWT (admin) | Retry anchor on-chain (idempotent) |
 | GET | `/users/voters` | JWT (admin) | Daftar semua voter aktif |
 | GET | `/users/search?q=` | JWT (admin) | Cari pengguna (admin) |
 | GET | `/voice-messages/admins` | JWT (admin) | Daftar admin aktif penerima pesan suara |

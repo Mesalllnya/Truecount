@@ -1,13 +1,14 @@
 {
   "name": "truecount",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "dev:https": "cross-env TC_HTTPS=1 vite --host",
     "dev:backend": "php -d upload_max_filesize=25M -d post_max_size=25M -S localhost:8000 -t ../backend ../backend/index.php",
-    "dev:full": "npm run free-ports && concurrently -n php,vite -c red,cyan \"npm:dev:backend\" \"npm:dev\"",
+    "dev:sidecar": "npm --prefix ../sidecar start",
+    "dev:full": "npm run free-ports && concurrently -n php,vite,near -c red,cyan,magenta \"npm:dev:backend\" \"npm:dev\" \"npm:dev:sidecar\"",
     "free-ports": "powershell -ExecutionPolicy Bypass -File ../scripts/free-ports.ps1",
     "build": "vite build",
     "lint": "oxlint",

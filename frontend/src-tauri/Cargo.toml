@@ -18,7 +18,7 @@ path = "src/main.rs"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri       = { version = "2", features = ["wry"], default-features = false }
+tauri       = { version = "2.13", features = ["wry"], default-features = false }
 tauri-plugin-opener = { version = "2" }
 tauri-plugin-fs = "2"
 tauri-plugin-shell = "2"

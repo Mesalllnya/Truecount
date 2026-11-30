@@ -1,0 +1,14 @@
+{
+  "name": "truecount-near-anchor",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Sidecar TrueCount: menerbitkan Merkle root hasil seal ke NEAR testnet",
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.js",
+    "deploy": "node scripts/deploy.js"
+  },
+  "dependencies": {
+    "near-kit": "^0.20.2"
+  }
+}

@@ -31,9 +31,6 @@ services:
       dockerfile: Dockerfile
     image: truecount-backend:latest
     restart: unless-stopped
-    depends_on:
-      db:
-        condition: service_healthy
     environment:
       APP_ENV: ${APP_ENV:-production}
       FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:5173}
@@ -53,20 +50,50 @@ services:
       RUN_MIGRATIONS: ${RUN_MIGRATIONS:-true}
       RUN_SEED: ${RUN_SEED:-false}
       DB_WAIT_ATTEMPTS: ${DB_WAIT_ATTEMPTS:-60}
-      # NEAR anchor (Issue #79) — sidecar berjalan di HOST, bukan container.
-      # Lihat .env.docker bagian NEAR_ANCHOR untuk catatan host.docker.internal.
+      # NEAR anchor (Issue #79) — sidecar jalan sebagai service "sidecar"
+      # di network Compose (lihat service sidecar di bawah).
       NEAR_ANCHOR_ENABLED: ${NEAR_ANCHOR_ENABLED:-true}
-      NEAR_ANCHOR_URL: ${NEAR_ANCHOR_URL:-http://host.docker.internal:8787}
+      NEAR_ANCHOR_URL: ${NEAR_ANCHOR_URL:-http://sidecar:8787}
       NEAR_ANCHOR_TIMEOUT: ${NEAR_ANCHOR_TIMEOUT:-30}
-    # Agar container bisa mencapai sidecar yang jalan di mesin host
-    # (khusus Linux; Docker Desktop Windows/Mac sudah punya bawaan).
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
+    depends_on:
+      db:
+        condition: service_healthy
+      sidecar:
+        condition: service_started
     ports:
       - "${BACKEND_PORT:-8000}:80"
     volumes:
       - backend_storage:/var/www/html/backend/storage
       - backend_uploads:/var/www/html/backend/uploads
+
+  # NEAR anchor sidecar (Issue #79) — memegang kunci privat NEAR dan
+  # menerbitkan Merkle root hasil seal ke NEAR testnet. Hanya menerima
+  # koneksi dari container backend lewat network Compose; port host
+  # dibuka di loopback saja untuk cek /health dari laptop.
+  sidecar:
+    build:
+      context: ./sidecar
+    image: truecount-sidecar:latest
+    restart: unless-stopped
+    env_file:
+      # Berisi kunci privat NEAR (salin dari sidecar/.env.example).
+      # Opsional: tanpa file ini sidecar tetap jalan (configured:false)
+      # dan anchor berstatus "pending" — seal election tidak terpengaruh.
+      - path: ./sidecar/.env
+        required: false
+    environment:
+      # Bind 0.0.0.0 di DALAM container supaya service backend bisa
+      # mencapai sidecar. Aman: port tidak di-publish ke LAN (lihat ports).
+      ANCHOR_HOST: 0.0.0.0
+      ANCHOR_PORT: "8787"
+    ports:
+      - "127.0.0.1:8787:8787"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8787/health >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
 volumes:
   db_data:

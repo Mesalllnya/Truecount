@@ -1,0 +1,6 @@
+# Jangan ikutkan ke build context image sidecar
+node_modules
+.env
+.env.example
+contract
+scripts

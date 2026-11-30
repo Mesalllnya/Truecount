@@ -357,7 +357,8 @@ Script ini hanya untuk Windows (PowerShell 5.1+) dan memakai `php -S`, bukan Ngi
 5. **Seed admin** (`-SeedAdmin`) - `php scripts/seed_admin.php`, hanya akun admin dan idempoten (`ON DUPLICATE KEY UPDATE`).
 6. **Build frontend** (`-BuildFrontend`) - `npm run build` di `frontend/`.
 7. **Firewall** (`-OpenFirewall`) - rule inbound TCP port API, profil **Private** saja. Butuh PowerShell Administrator.
-8. **Nyalakan server** - `php -d upload_max_filesize=25M -d post_max_size=25M -S 0.0.0.0:8000 -t backend backend/index.php`, lalu polling `/health` (timeout 5 detik) dan menampilkan status database.
+8. **Nyalakan sidecar NEAR anchor** (otomatis, port `8787`) - `node src/server.js` di `sidecar/`; dependency otomatis di-`npm install` bila belum ada. Bila Node.js tidak tersedia, `sidecar/.env` belum diisi, atau port 8787 sudah dipakai, script memberi peringatan dan lanjut — anchor on-chain berstatus `pending`, seal election tetap jalan. Dilewati dengan `-SkipSidecar`.
+9. **Nyalakan server** - `php -d upload_max_filesize=25M -d post_max_size=25M -S 0.0.0.0:8000 -t backend backend/index.php`, lalu polling `/health` (timeout 5 detik) dan menampilkan status database. Saat server dihentikan (Ctrl+C atau `-Stop`), sidecar ikut dihentikan.
 
 #### Parameter
 
@@ -370,6 +371,7 @@ Script ini hanya untuk Windows (PowerShell 5.1+) dan memakai `php -S`, bukan Ngi
 | `-BuildFrontend` | off | Build frontend produksi |
 | `-OpenFirewall` | off | Rule inbound profil Private |
 | `-SkipChecks` | off | Lewati cek ekstensi & MySQL (tidak disarankan) |
+| `-SkipSidecar` | off | Jangan nyalakan sidecar NEAR anchor (port 8787) |
 | `-Force` | off | Izinkan menghentikan proses yang memakai port |
 | `-RecreateEnv` | off | Buat ulang `.env` (konfirmasi `OVERWRITE`) |
 | `-CheckOnly` | off | Preflight + siapkan `.env`, jangan nyalakan server |
@@ -510,10 +512,21 @@ Server `/health` mengembalikan `server_id`, `server_label`, dan `time`, sehingga
 | `CHACHA20_KEY_B64` | *(wajib diganti)*             | Kunci ChaCha20-Poly1305 (base64 32 byte) untuk file/pesan suara |
 | `SERVER_ID`       | *(dibuat script)*              | Identitas server demo, dipakai client memastikan server benar |
 | `SERVER_LABEL`    | `Laptop Demo`                  | Label server yang ditampilkan di client           |
+| `SETUP_PATH`      | `/__tc-setup`                  | Path halaman setup server (khusus mode server demo) |
+| `SETUP_TOKEN`     | *(dibuat script)*              | Token 32 hex untuk membuka halaman setup — jangan dibagikan |
+| `SETUP_ALLOW_REMOTE` | `false`                     | `true` = halaman setup bisa dibuka dari LAN (tidak disarankan) |
+| `NEAR_ANCHOR_ENABLED` | `true`                     | Aktifkan anchor Merkle root ke NEAR testnet       |
+| `NEAR_ANCHOR_URL` | `http://127.0.0.1:8787`        | Alamat sidecar NEAR anchor                        |
+| `NEAR_ANCHOR_TIMEOUT` | `30`                       | Timeout tunggu sidecar (detik)                    |
 | `WEBAUTHN_RP_ID`  | `localhost`                    | Relying Party ID WebAuthn (domain saat production) |
 | `WEBAUTHN_ORIGIN` | `http://localhost:8000`        | Origin WebAuthn (samakan dengan URL aplikasi)     |
 
 > **Catatan kunci enkripsi:** `ENCRYPTION_KEY_B64` dan `CHACHA20_KEY_B64` harus dibuat dengan `php -r "echo base64_encode(random_bytes(32));"`. Kalau nilainya berubah setelah data ada, foto ID dan pesan/file terenkripsi lama **tidak bisa didekripsi**. Simpan di tempat aman dan jangan commit `.env`.
+
+> **Catatan NEAR anchor:** sidecar dijalankan otomatis oleh
+> `deploy-server.ps1` (bila Node.js tersedia) atau `npm run dev:full`; untuk
+> Docker jalan sebagai service `sidecar` (lihat [`docker.md`](docker.md)).
+> Panduan lengkap: [`near-anchor.md`](../dev/near-anchor.md).
 
 ## 6. Deploy Desktop (Tauri)
 

@@ -1,8 +1,8 @@
-# TrueCount - Deploy dengan Docker (Backend + MySQL)
+# TrueCount - Deploy dengan Docker (Backend + MySQL + NEAR Sidecar)
 
-Panduan ini menjalankan **backend PHP + Apache** dan **MySQL 8** di dalam Docker.
-Frontend React tetap di-build terpisah (web statis atau app desktop Tauri), lalu
-diarahkan ke alamat backend container.
+Panduan ini menjalankan **backend PHP + Apache**, **MySQL 8**, dan **sidecar
+NEAR anchor** di dalam Docker. Frontend React tetap di-build terpisah (web
+statis atau app desktop Tauri), lalu diarahkan ke alamat backend container.
 
 > Untuk deploy tanpa Docker (VPS + Nginx/Apache native), lihat [`deploy.md`](deploy.md).
 > Untuk rencana cloud jangka panjang yang sudah diarsipkan, lihat [`../archive/deploy-to-cloud-plan.md`](../archive/deploy-to-cloud-plan.md).
@@ -19,9 +19,12 @@ flowchart LR
         backend["backend<br/>php:8.3-apache<br/>:80 → host :8000"]
         db[("db<br/>mysql:8.0<br/>volume: db_data")]
         storage[("Volume backend_storage<br/>+ backend_uploads<br/>foto auth, foto ID,<br/>file terenkripsi, log, foto kandidat")]
+        sidecar["sidecar<br/>node:22-alpine<br/>:8787 (loopback host)"]
 
         backend -->|"SQL :3306"| db
+        backend -->|"HTTP :8787<br/>(NEAR anchor)"| sidecar
         storage -.->|"mount"| backend
+        sidecar -->|"sign + tx"| near["NEAR testnet"]
     end
 
     client -->|"HTTP (CORS)"| backend
@@ -32,6 +35,7 @@ Yang **tidak** ada di container:
 - Frontend React/Vite (`frontend/`) — build sendiri, serve lewat Nginx/CDN/hosting statis.
 - Aplikasi desktop Tauri — tetap client, memanggil API container.
 - Akses kamera & USB token — dilakukan browser/Tauri di sisi client, bukan PHP.
+- Deploy kontrak NEAR — dilakukan sekali dari host (`docs/dev/near-anchor.md`); container sidecar hanya memegang kunci dan bertransaksi.
 
 ---
 
@@ -89,6 +93,21 @@ php -r "echo base64_encode(random_bytes(32)), PHP_EOL;"
 > selama data lama masih dipakai. Mengganti key membuat foto log dan file
 > terenkripsi lama tidak bisa dibuka.
 
+**Opsional — NEAR anchor (audit blockchain on-chain):** salin env sidecar
+berisi kunci privat NEAR, lalu isi (panduan akun & deploy kontrak:
+[`docs/dev/near-anchor.md`](../dev/near-anchor.md)):
+
+```bash
+# Linux / macOS
+cp sidecar/.env.example sidecar/.env
+
+# Windows PowerShell
+Copy-Item sidecar/.env.example sidecar/.env
+```
+
+Tanpa file ini sidecar tetap jalan dan seal election tetap sukses — hanya
+anchor on-chain yang berstatus `pending` (bisa di-retry setelah dikonfigurasi).
+
 ### 3.2 Build & jalankan
 
 ```bash
@@ -122,6 +141,16 @@ Respons yang diharapkan:
 
 Kalau `database` bernilai `disconnected`, cek log `db` dan pastikan
 `DB_PASS` sama dengan `MYSQL_PASSWORD` (di compose keduanya memakai `DB_PASS`).
+
+Sidecar NEAR (opsional, loopback host saja):
+
+```bash
+curl http://localhost:8787/health
+# {"status":"ok","configured":true,"network":"testnet",...}
+```
+
+`configured: false` berarti `sidecar/.env` belum diisi — anchor on-chain
+belum aktif, tapi fitur lain normal.
 
 ### 3.4 Akun admin
 
@@ -168,9 +197,16 @@ dalam image). Daftar lengkap ada di [`.env.docker.example`](../../.env.docker.ex
 | `RUN_MIGRATIONS` | tidak | `true` | Jalankan migrasi saat start |
 | `RUN_SEED` | tidak | `false` | Seed admin/dev default |
 | `TC_STORAGE_ROOT` | tidak | `/var/www/html/backend/storage` | Root storage di container |
+| `NEAR_ANCHOR_ENABLED` | tidak | `true` | Aktifkan anchor on-chain (NEAR testnet) |
+| `NEAR_ANCHOR_URL` | tidak | `http://sidecar:8787` | Alamat sidecar dari dalam container |
+| `NEAR_ANCHOR_TIMEOUT` | tidak | `30` | Timeout tunggu sidecar (detik) |
 
 > **Jangan** memakai `DB_HOST=127.0.0.1` di dalam container. Compose sudah
 > mengarahkan `DB_HOST=db` (nama service MySQL).
+>
+> Kunci privat NEAR **tidak** lewat variabel di atas — ada di `sidecar/.env`
+> yang di-mount sebagai env khusus service `sidecar` (lihat
+> [`.env.docker.example`](../../.env.docker.example) bagian NEAR_ANCHOR).
 
 ---
 
@@ -200,6 +236,10 @@ docker run --rm \
   -v "$PWD/backup:/backup" \
   alpine tar czf /backup/storage.tar.gz -C /data .
 ```
+
+> **Jangan lupa backup `sidecar/.env`** ke tempat aman (offline). File itu
+> satu-satunya pemegang kunci privat NEAR — kalau hilang, akses menulis
+> anchor ke kontrak tidak bisa dipulihkan (catatan lama tetap terbaca).
 
 Restore database:
 
@@ -242,6 +282,9 @@ docker compose --env-file .env.docker ps
 
 # Log backend (Apache + PHP)
 docker compose --env-file .env.docker logs -f backend
+
+# Log sidecar NEAR anchor
+docker compose --env-file .env.docker logs -f sidecar
 
 # Log aplikasi (app.log & php_errors.log)
 docker compose --env-file .env.docker exec backend \
@@ -319,7 +362,11 @@ Backend juga menerima prefix `/api` dan akan membuangnya, jadi
 - Pakai password DB dan secret acak; jangan commit `.env.docker`.
 - Set `APP_ENV=production`, `RUN_SEED=false`.
 - Batasi resource container bila perlu (`deploy.resources` atau flag `--cpus`/`--memory`).
-- Backup `db_data`, `backend_storage`, dan `backend_uploads` secara berkala.
+- Backup `db_data`, `backend_storage`, dan `backend_uploads` secara berkala,
+  plus `sidecar/.env` (kunci privat NEAR) ke tempat offline.
+- Port sidecar hanya dibuka di loopback host (`127.0.0.1:8787`). Jangan
+  ganti ke `0.0.0.0` — endpoint sidecar tidak memakai autentikasi, dan
+  siapa pun yang bisa mencapainya dapat memicu transaksi anchor.
 - Image backend sudah memuat ekstensi `pdo_mysql`, `mbstring`, `gd`, `openssl`,
   `fileinfo`, dan `opcache`.
 - Folder `backend/config`, `helpers`, `middleware`, `services`, `storage`, dan
@@ -423,6 +470,8 @@ spec:
 | Foto lama tidak muncul | `TC_STORAGE_ROOT` berubah / volume beda | Pakai volume yang sama; restore `backend_storage` |
 | WebAuthn gagal | Origin bukan HTTPS | Pakai domain HTTPS atau akses via `localhost` |
 | Upload foto gagal | Body terlalu besar | Naikkan `upload_max_filesize`/`post_max_size` di `docker/php.ini` |
+| Anchor selalu `pending` | `sidecar/.env` belum diisi / sidecar mati | `curl http://localhost:8787/health`; isi `sidecar/.env`, lalu retry dari UI |
+| Port `8787`/`3307`/`8000` sudah dipakai | `dev:full` (dev) jalan bareng Compose | Stop salah satu, atau ganti `BACKEND_PORT` di `.env.docker` |
 
 Log aplikasi ada di volume `backend_storage`:
 

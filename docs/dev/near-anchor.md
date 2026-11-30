@@ -150,6 +150,15 @@ ANCHOR_PORT=8787
 ANCHOR_HOST=127.0.0.1
 ```
 
+### Mode Docker
+
+Sidecar jalan otomatis sebagai service `sidecar` di `docker-compose.yml`
+(`docker compose up -d`) — tidak perlu `npm start` manual. Backend
+memanggilnya lewat `NEAR_ANCHOR_URL=http://sidecar:8787` (default di
+`.env.docker.example`). Kunci tetap di `sidecar/.env` yang di-mount ke
+container; port host hanya dibuka di loopback untuk cek `/health`.
+Detail: [`docs/deploy/docker.md`](../deploy/docker.md).
+
 ## Status anchor
 
 | `anchor_status` | Arti | Bisa retry? |

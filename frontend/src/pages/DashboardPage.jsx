@@ -971,6 +971,7 @@ function BlockchainAuditPanel() {
   const [error, setError] = useState('')
   const [result, setResult] = useState(null)
   const [action, setAction] = useState('')
+  const [notSealed, setNotSealed] = useState(false)
 
   const token = localStorage.getItem('tc_token')
 
@@ -1056,14 +1057,32 @@ function BlockchainAuditPanel() {
 
       // HTTP 409 pada verify berarti chain tidak valid.
       // HTTP 502 pada anchor berarti transaksi NEAR gagal.
-      if (!res.ok && res.status !== 409 && res.status !== 502) {
+      // HTTP 422 pada anchor berarti state belum memungkinkan (mis. belum
+      // di-seal) — kondisi wajar, bukan kegagalan sistem.
+      if (
+        !res.ok &&
+        res.status !== 409 &&
+        res.status !== 502 &&
+        res.status !== 422
+      ) {
         throw new Error(
           data.error || data.message || 'Operasi blockchain gagal.'
         )
       }
 
+      // Sinyal "belum di-seal" dari response terstruktur — dipakai untuk
+      // menonaktifkan tombol anchor (retry percuma sebelum seal).
+      if (data.data?.onchain_status === 'not_sealed' || res.status === 422) {
+        setNotSealed(true)
+      } else if (res.ok) {
+        setNotSealed(false)
+      }
+
       setResult({
         ...data,
+        message: data.message || data.error,
+        notice:
+          res.status === 422 || data.data?.onchain_status === 'not_sealed',
         action: type,
       })
     } catch (err) {
@@ -1103,6 +1122,7 @@ function BlockchainAuditPanel() {
             setSelectedId(e.target.value)
             setResult(null)
             setError('')
+            setNotSealed(false)
           }}
           disabled={loading || processing}
           style={{
@@ -1126,6 +1146,13 @@ function BlockchainAuditPanel() {
         {selectedElection && (
           <p style={{ marginTop: '0.75rem', fontSize: '0.85rem' }}>
             Status: <strong>{selectedElection.status}</strong>
+          </p>
+        )}
+
+        {selectedElection && notSealed && (
+          <p style={{ marginTop: '0.5rem', fontSize: '0.85rem', color: '#b45309' }}>
+            Election ini belum di-seal — jalankan Seal Election lebih dulu
+            sebelum meng-anchor ke NEAR.
           </p>
         )}
 
@@ -1170,13 +1197,17 @@ function BlockchainAuditPanel() {
           <button
             type="button"
             className="create-submit"
-            disabled={processing || !selectedElection}
+            disabled={processing || !selectedElection || notSealed}
             onClick={() => handleBlockchainAction('anchor')}
             style={{
               background: '#7c3aed',
               borderColor: '#7c3aed',
             }}
-            title="Terbitkan / ulangi anchor Merkle root ke NEAR testnet"
+            title={
+              notSealed
+                ? 'Election belum di-seal — belum ada Merkle root yang bisa di-anchor'
+                : 'Terbitkan / ulangi anchor Merkle root ke NEAR testnet'
+            }
           >
             {processing && action === 'anchor'
               ? 'Meng-anchor...'
@@ -1219,7 +1250,11 @@ function BlockchainAuditPanel() {
 
             <p>
               <strong>Status: </strong>
-              {result.success ? 'Berhasil / Valid' : 'Tidak Valid'}
+              {result.success
+                ? 'Berhasil / Valid'
+                : result.notice
+                ? 'Belum Dapat Dilakukan'
+                : 'Tidak Valid'}
             </p>
 
             <p>{result.message}</p>

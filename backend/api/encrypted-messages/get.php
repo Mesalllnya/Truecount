@@ -29,7 +29,7 @@ if (!is_string($vigenereKey)) {
 }
 
 try {
-    $plaintext = EncryptedMessageService::decryptById(
+    $result = EncryptedMessageService::decryptAndArchiveById(
         $messageId,
         $userId,
         $vigenereKey
@@ -37,10 +37,16 @@ try {
 
     jsonResponse([
         'success' => true,
-        'message' => 'Pesan berhasil didekripsi.',
+        'message' => 'Pesan berhasil didekripsi dan disimpan ke folder arsip.',
         'data' => [
-            'id' => $messageId,
-            'plaintext' => $plaintext
+            'id'            => $result['id'],
+            'algorithm'     => $result['algorithm'],
+            'plaintext'     => $result['plaintext'],
+            'storage_dir'   => $result['storage_dir'],
+            'file_name'     => $result['file_name'],
+            'relative_path' => $result['relative_path'],
+            'decrypted_at'  => $result['decrypted_at'],
+            'decrypt_count' => $result['decrypt_count'],
         ]
     ]);
 

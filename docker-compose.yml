@@ -34,11 +34,12 @@ services:
     environment:
       APP_ENV: ${APP_ENV:-production}
       FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:5173}
-      DB_HOST: db
-      DB_PORT: "3306"
+      DB_HOST: ${DB_HOST:-db}
+      DB_PORT: ${DB_PORT:-3306}
       DB_NAME: ${DB_NAME:-truecount_db}
       DB_USER: ${DB_USER:-truecount}
       DB_PASS: ${DB_PASS:?DB_PASS wajib diisi di .env.docker}
+      DB_SSL_CA: ${DB_SSL_CA:-}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET wajib diisi di .env.docker}
       JWT_EXPIRE: ${JWT_EXPIRE:-3600}
       INVITE_EXPIRE_DAYS: ${INVITE_EXPIRE_DAYS:-7}

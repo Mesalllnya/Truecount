@@ -445,6 +445,7 @@ fn prepare_runtime_backend(
     for dir in [
         "storage/logs",
         "storage/private/encrypted-files",
+        "storage/private/decrypted-messages",
         "storage/private/candidate-photos",
         "storage/private/admin-private",
         "storage/auth_photos",

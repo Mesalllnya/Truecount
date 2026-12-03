@@ -52,6 +52,7 @@ RUN chmod +x /usr/local/bin/truecount-entrypoint \
         backend/storage/encrypted \
         backend/storage/private \
         backend/storage/private/encrypted-files \
+        backend/storage/private/decrypted-messages \
         backend/storage/private/candidate-photos \
         backend/storage/temp \
         backend/uploads/candidates \

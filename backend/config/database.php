@@ -16,6 +16,7 @@ define('DB_PORT',     $_ENV['DB_PORT']     ?? '3306');
 define('DB_NAME',     $_ENV['DB_NAME']     ?? 'truecount_db');
 define('DB_USER',     $_ENV['DB_USER']     ?? 'root');
 define('DB_PASS',     $_ENV['DB_PASS']     ?? '');
+define('DB_SSL_CA',   $_ENV['DB_SSL_CA']   ?? '');
 define('DB_CHARSET',  'utf8mb4');
 
 /**
@@ -40,6 +41,10 @@ function getDB(): PDO
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
         PDO::ATTR_EMULATE_PREPARES   => false,
     ];
+
+    if (DB_SSL_CA !== '' && is_file(DB_SSL_CA)) {
+        $options[PDO::MYSQL_ATTR_SSL_CA] = DB_SSL_CA;
+    }
 
     $pdo = new PDO($dsn, DB_USER, DB_PASS, $options);
 

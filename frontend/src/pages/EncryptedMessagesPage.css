@@ -231,6 +231,85 @@
   line-height: 1.6;
 }
 
+.encrypted-card-heading--row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.encrypted-archive-path {
+  display: block;
+  margin-top: 0.75rem;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.encrypted-history-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.encrypted-history-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #fafaf8;
+}
+
+.encrypted-history-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.encrypted-history-meta strong {
+  color: var(--black);
+  font-size: 0.92rem;
+}
+
+.encrypted-history-meta span {
+  color: var(--muted);
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+.encrypted-cipher-label {
+  margin: 0.5rem 0 0.25rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.encrypted-cipher-box {
+  display: block;
+  width: 100%;
+  padding: 0.65rem 0.85rem;
+  margin-top: 0.25rem;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.encrypted-cipher-box--compact {
+  max-height: 5.5rem;
+  overflow-y: auto;
+}
+
 @media (max-width: 760px) {
   .encrypted-page {
     padding: 2rem 1rem 3rem;

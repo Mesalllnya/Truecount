@@ -563,8 +563,20 @@ match (true) {
 
         // ── Cryptography: Encrypted Messages ──────────────────────
 
+    $uri === '/encrypted-messages' && $method === 'GET' => (function () {
+        require_once __DIR__ . '/api/encrypted-messages/list.php';
+    })(),
+
     $uri === '/encrypted-messages' && $method === 'POST' => (function () {
         require_once __DIR__ . '/api/encrypted-messages/create.php';
+    })(),
+
+    $uri === '/encrypted-messages/decrypt' && $method === 'POST' => (function () {
+        require_once __DIR__ . '/api/encrypted-messages/decrypt.php';
+    })(),
+
+    $uri === '/encrypted-messages/decrypt' => (function () {
+        jsonResponse(['error' => 'Method tidak diizinkan.'], 405);
     })(),
 
     preg_match('#^/encrypted-messages/(\d+)$#', $uri, $m)

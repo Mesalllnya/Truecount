@@ -35,10 +35,19 @@ function stripUseStatements(string $sql): string
 
 function sqlStatements(string $sql): array
 {
-    return array_values(array_filter(
-        array_map('trim', explode(';', stripUseStatements($sql))),
-        static fn(string $s): bool => $s !== ''
-    ));
+    $chunks = explode(';', stripUseStatements($sql));
+    $statements = [];
+
+    foreach ($chunks as $chunk) {
+        // Buang baris komentar `-- ...` saat mengecek apakah chunk punya SQL nyata
+        $withoutComments = trim((string) preg_replace('/^\s*--.*$/m', '', $chunk));
+        if ($withoutComments === '') {
+            continue;
+        }
+        $statements[] = trim($chunk);
+    }
+
+    return $statements;
 }
 
 $args  = array_slice($argv, 1);
@@ -54,10 +63,20 @@ try {
         PDO::ATTR_EMULATE_PREPARES   => false,
         PDO::MYSQL_ATTR_USE_BUFFERED_QUERY => true,
     ];
+    if (DB_SSL_CA !== '' && is_file(DB_SSL_CA)) {
+        $options[PDO::MYSQL_ATTR_SSL_CA] = DB_SSL_CA;
+    }
     $pdo = new PDO($dsnNoDB, DB_USER, DB_PASS, $options);
 
-    // Buat database jika belum ada, lalu pilih
-    $pdo->exec("CREATE DATABASE IF NOT EXISTS `" . DB_NAME . "` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+    // Buat database jika belum ada (aman dilewati bila user Cloud DB hanya
+    // punya izin ke database yang sudah disediakan provider), lalu pilih.
+    try {
+        $pdo->exec("CREATE DATABASE IF NOT EXISTS `" . DB_NAME . "` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+    } catch (PDOException $e) {
+        if ((int) ($e->errorInfo[1] ?? 0) !== 1044) {
+            throw $e;
+        }
+    }
     $pdo->exec("USE `" . DB_NAME . "`");
 
     echo "[TrueCount] Terhubung ke database: " . DB_NAME . "\n\n";

@@ -44,7 +44,7 @@ if (!is_string($vigenereKey)) {
 }
 
 try {
-    $messageId = EncryptedMessageService::encryptAndStore(
+    $result = EncryptedMessageService::encryptAndStoreResult(
         $userId,
         $message,
         $algorithm,
@@ -55,8 +55,9 @@ try {
         'success' => true,
         'message' => 'Pesan berhasil dienkripsi dan disimpan.',
         'data' => [
-            'id' => $messageId,
-            'algorithm' => $algorithm
+            'id'         => $result['id'],
+            'algorithm'  => $result['algorithm'],
+            'ciphertext' => $result['ciphertext'],
         ]
     ], 201);
 

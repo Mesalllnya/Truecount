@@ -1,10 +1,27 @@
-import { useCallback, useEffect, useState } from 'react'
-import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { apiUrl } from '../lib/appConfig'
 import './UserSecurityLogPage.css'
 
 const METHOD_LABELS = { webauthn: 'Windows Hello', dongle: 'Dongle USB', password: 'Kata Sandi' }
 const METHOD_COLORS = { webauthn: '#3468b0', dongle: '#2a7a3b', password: '#F13C35' }
+const PAGE_SIZE = 10
+
+/* Daftar nomor halaman yang ditampilkan (maks. 7 tombol + elipsis). */
+function getPageNumbers(current, total) {
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1)
+
+  const pages = [1]
+  const start = Math.max(2, current - 1)
+  const end = Math.min(total - 1, current + 1)
+
+  if (start > 2) pages.push('…')
+  for (let p = start; p <= end; p += 1) pages.push(p)
+  if (end < total - 1) pages.push('…')
+  pages.push(total)
+
+  return pages
+}
 
 /* ── Ikon ─────────────────────────────────────────────────── */
 function ArrowLeftIcon() {
@@ -126,39 +143,85 @@ export default function UserSecurityLogPage() {
 
   const [user, setUser] = useState(null)
   const [attempts, setAttempts] = useState([])
+  const [pagination, setPagination] = useState(null)
+  const [page, setPage] = useState(1)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [lightboxUrl, setLightboxUrl] = useState(null)
+  const listRef = useRef(null)
+  const isFirstPageRender = useRef(true)
 
-  const loadData = useCallback(async () => {
+  // Info pengguna — cukup dimuat sekali per user.
+  useEffect(() => {
+    if (!token) return undefined
+    let cancelled = false
+
+    fetch(apiUrl(`/users/search?id=${encodeURIComponent(userId)}`), {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then(async res => {
+        const data = await res.json()
+        if (!res.ok) throw new Error(data.error || 'Gagal memuat data pengguna.')
+        if (!cancelled) setUser(data.users?.[0] ?? null)
+      })
+      .catch(err => {
+        if (cancelled) return
+        setError(err?.message === 'Failed to fetch'
+          ? 'Tidak dapat terhubung ke server.'
+          : (err?.message || 'Gagal memuat data pengguna.'))
+      })
+
+    return () => { cancelled = true }
+  }, [userId, token])
+
+  // Riwayat percobaan login — dipaginasi di server (10 per halaman).
+  const loadAttempts = useCallback(async () => {
+    if (!token) return
     setLoading(true)
     setError('')
     try {
-      // Info user
-      const userRes = await fetch(apiUrl(`/users/search?id=${encodeURIComponent(userId)}`), {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      const userData = await userRes.json()
-      if (!userRes.ok) throw new Error(userData.error || 'Gagal memuat data pengguna.')
-      setUser(userData.users?.[0] ?? null)
+      const res = await fetch(
+        apiUrl(`/auth/attempts/list?user_id=${encodeURIComponent(userId)}&page=${page}&limit=${PAGE_SIZE}`),
+        { headers: { Authorization: `Bearer ${token}` } },
+      )
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Gagal memuat log keamanan.')
 
-      // Riwayat percobaan login user
-      const attemptRes = await fetch(apiUrl(`/auth/attempts/list?user_id=${encodeURIComponent(userId)}&limit=100`), {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      const attemptData = await attemptRes.json()
-      if (!attemptRes.ok) throw new Error(attemptData.error || 'Gagal memuat log keamanan.')
-      setAttempts(attemptData.attempts ?? [])
+      const meta = data.pagination ?? null
+      // Halaman aktif bisa melewati batas bila data berubah — mundurkan otomatis.
+      if (meta && meta.total_pages > 0 && page > meta.total_pages) {
+        setPage(meta.total_pages)
+        return
+      }
+
+      setAttempts(data.attempts ?? [])
+      setPagination(meta)
     } catch (err) {
+      setAttempts([])
+      setPagination(null)
       setError(err?.message === 'Failed to fetch'
         ? 'Tidak dapat terhubung ke server.'
         : (err?.message || 'Gagal memuat log keamanan.'))
     } finally {
       setLoading(false)
     }
-  }, [userId, token])
+  }, [userId, token, page])
 
-  useEffect(() => { loadData() }, [loadData])
+  useEffect(() => { loadAttempts() }, [loadAttempts])
+
+  // Setelah ganti halaman, gulir ke awal daftar (bukan pada render pertama).
+  useEffect(() => {
+    if (isFirstPageRender.current) {
+      isFirstPageRender.current = false
+      return
+    }
+    listRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }, [page])
+
+  const goToPage = useCallback((next) => {
+    const total = pagination?.total_pages ?? 1
+    setPage(Math.max(1, Math.min(next, total)))
+  }, [pagination])
 
   if (!token) return <Navigate to="/masuk" replace />
 
@@ -180,7 +243,7 @@ export default function UserSecurityLogPage() {
             </div>
           </div>
 
-          {!loading && user && (
+          {user && (
             <div className="log-user-card">
               <div className="log-user-avatar" aria-hidden="true">
                 {user.username?.charAt(0)?.toUpperCase() ?? '?'}
@@ -201,7 +264,7 @@ export default function UserSecurityLogPage() {
         {error && <p className="invite-error" role="alert">{error}</p>}
 
         {/* ── Daftar percobaan login ── */}
-        <section className="admin-panel" aria-label="Riwayat percobaan login" style={{ marginTop: '2rem' }}>
+        <section ref={listRef} className="admin-panel log-list-section" aria-label="Riwayat percobaan login" style={{ marginTop: '2rem' }}>
           <div className="invite-card">
             <div className="invite-list-head" aria-hidden="true">
               <span>Foto</span>
@@ -258,6 +321,53 @@ export default function UserSecurityLogPage() {
                 </div>
               </div>
             ))}
+
+            {/* ── Kontrol paginasi ── */}
+            {pagination && pagination.total_pages > 1 && (
+              <nav className="log-pagination" aria-label="Navigasi halaman log keamanan">
+                <span className="log-pagination-info">
+                  Halaman <strong>{page}</strong> dari <strong>{pagination.total_pages}</strong>
+                  {' '}({pagination.total} percobaan)
+                </span>
+                <div className="log-pagination-nav">
+                  <button
+                    type="button"
+                    className="log-page-btn log-page-btn--nav"
+                    onClick={() => goToPage(page - 1)}
+                    disabled={loading || page <= 1}
+                  >
+                    ← Sebelumnya
+                  </button>
+                  <div className="log-pagination-pages">
+                    {getPageNumbers(page, pagination.total_pages).map((p, i) => (
+                      typeof p === 'number' ? (
+                        <button
+                          key={`page-${p}`}
+                          type="button"
+                          className={`log-page-btn${p === page ? ' log-page-btn--active' : ''}`}
+                          onClick={() => goToPage(p)}
+                          disabled={loading}
+                          aria-current={p === page ? 'page' : undefined}
+                          aria-label={`Halaman ${p}`}
+                        >
+                          {p}
+                        </button>
+                      ) : (
+                        <span key={`ellipsis-${i}`} className="log-page-ellipsis" aria-hidden="true">…</span>
+                      )
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    className="log-page-btn log-page-btn--nav"
+                    onClick={() => goToPage(page + 1)}
+                    disabled={loading || page >= pagination.total_pages}
+                  >
+                    Selanjutnya →
+                  </button>
+                </div>
+              </nav>
+            )}
           </div>
         </section>
       </main>

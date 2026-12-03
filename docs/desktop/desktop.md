@@ -290,7 +290,6 @@ Semua file upload disatukan di **satu root**: `<backend>/storage/`
 | Foto paslon (PNG steganografi, terlihat normal dari disk) | `<backend>/storage/private/candidate-photos/` |
 | Penyimpanan pribadi admin (per akun, terenkripsi) | `<backend>/storage/private/admin-private/{adminId}/` |
 | Log aplikasi | `<backend>/storage/logs/` |
-| Upload publik (legacy) | `<backend>/uploads/candidates/` |
 
 Root bisa dioverride lewat env `TC_STORAGE_ROOT` (helper `backend/helpers/storage.php`).
 

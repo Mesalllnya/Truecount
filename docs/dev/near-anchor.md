@@ -177,6 +177,27 @@ Authorization: Bearer <admin token>
 
 Retry **idempotent**: bila sudah `anchored` tidak mengirim tx baru.
 
+## Gerbang integritas sebelum anchor
+
+Sebelum backend memanggil sidecar `POST /anchor` (baik saat seal/penutupan
+maupun saat tombol *Anchor on-chain*), `BlockchainService::publishAnchor()`
+menjalankan `assertAnchorIntegrity()` yang **wajib lolos 100%**:
+
+1. **Hash chain lokal valid** — urutan `block_index`, `previous_hash`,
+   `current_hash`, genesis block, dan posisi `election_sealed`.
+2. **Merkle root cocok** — root dihitung ulang langsung dari baris `ballots`
+   saat itu dan harus sama persis dengan `merkle_root` + `ballot_count` di
+   block `election_sealed`.
+
+Bila salah satu gagal, anchor **tidak dikirim** dan
+`BlockchainIntegrityException` dilempar. Endpoint memetakannya ke
+**HTTP 409** + `code: blockchain_integrity_failed`, sehingga UI menampilkan
+error integritas (bukan kegagalan jaringan yang bisa di-retry). Data yang
+sudah korup tidak pernah terkunci permanen ke blockchain.
+
+> Catatan: gerbang hanya berjalan saat `NEAR_ANCHOR_ENABLED=true`. Bila anchor
+> dimatikan tidak ada panggilan sidecar, jadi tidak ada yang perlu digerbang.
+
 ## Status perbandingan on-chain (`verifyChain`)
 
 Field tambahan pada `GET /api/elections/blockchain/verify?id=` (additive,
@@ -209,6 +230,10 @@ php tests/blockchain/test-anchor-e2e.php
 
 # Fallback offline (pastikan sidecar MATI)
 php tests/blockchain/test-anchor-offline.php
+
+# Gerbang integritas: tamper ballot / hash chain → anchor DITOLAK (409)
+# Membuat & menghapus sendiri 1 election uji closed; sidecar tidak dipanggil.
+php tests/blockchain/test-anchor-integrity-gate.php
 ```
 
 Kriteria selesai (DoD):

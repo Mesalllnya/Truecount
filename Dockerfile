@@ -55,8 +55,7 @@ RUN chmod +x /usr/local/bin/truecount-entrypoint \
         backend/storage/private/decrypted-messages \
         backend/storage/private/candidate-photos \
         backend/storage/temp \
-        backend/uploads/candidates \
-    && chown -R www-data:www-data backend/storage backend/uploads
+    && chown -R www-data:www-data backend/storage
 
 EXPOSE 80
 

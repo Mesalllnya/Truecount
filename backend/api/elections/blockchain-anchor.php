@@ -30,6 +30,15 @@ try {
         'data' => $result,
     ], $result['anchor_status'] === 'anchored' ? 200 : 502);
 
+} catch (BlockchainIntegrityException $e) {
+    // 409 Conflict: data lokal korup / tidak konsisten. Anchor TIDAK
+    // dikirim ke sidecar, jadi UI harus menampilkannya sebagai error
+    // integritas (bukan sekadar "belum bisa di-anchor").
+    jsonResponse([
+        'error' => $e->getMessage(),
+        'code'  => 'blockchain_integrity_failed',
+    ], 409);
+
 } catch (InvalidArgumentException $e) {
     jsonResponse(['error' => $e->getMessage()], 400);
 

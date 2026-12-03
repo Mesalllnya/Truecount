@@ -28,6 +28,14 @@ try {
         'data' => $result
     ], 201);
 
+} catch (BlockchainIntegrityException $e) {
+    // Seal lokal sudah ter-commit, tetapi anchor on-chain dibatalkan
+    // karena rantai/merkle root tidak lolos gerbang integritas.
+    jsonResponse([
+        'error' => $e->getMessage(),
+        'code'  => 'blockchain_integrity_failed',
+    ], 409);
+
 } catch (InvalidArgumentException $e) {
     jsonResponse(['error' => $e->getMessage()], 400);
 

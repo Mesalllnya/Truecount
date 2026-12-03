@@ -11,6 +11,16 @@
 require_once __DIR__ . '/../../config/database.php';
 require_once __DIR__ . '/../../helpers/near_anchor.php';
 
+/**
+ * Dilempar saat gerbang integritas pre-anchor menolak publikasi.
+ *
+ * Dipetakan endpoint ke HTTP 409 Conflict supaya UI bisa membedakan
+ * "data korup" dari kegagalan jaringan/sidecar.
+ */
+class BlockchainIntegrityException extends RuntimeException
+{
+}
+
 class BlockchainService
 {
     private const GENESIS_PREVIOUS_HASH =
@@ -614,6 +624,65 @@ class BlockchainService
     }
 
     /**
+     * Gerbang integritas WAJIB sebelum backend memanggil sidecar
+     * `POST /anchor` — berlaku untuk seal saat penutupan pemilihan
+     * maupun tombol re-anchor.
+     *
+     * Dua syarat, keduanya harus lolos 100%:
+     *   1. Hash-chain lokal valid: urutan `block_index` utuh,
+     *      `previous_hash` menunjuk block sebelumnya, `current_hash`
+     *      sama dengan hasil hitung ulang, genesis valid, dan
+     *      `election_sealed` berada di block terakhir.
+     *   2. Merkle root dihitung ulang langsung dari baris `ballots`
+     *      SAAT INI dan harus sama persis dengan `merkle_root` yang
+     *      tercatat di block `election_sealed` (beserta `ballot_count`).
+     *
+     * Bila salah satu gagal → BlockchainIntegrityException. Pemanggil
+     * TIDAK boleh melanjutkan ke sidecar, supaya data yang sudah korup
+     * tidak pernah terkunci permanen ke blockchain.
+     */
+    private static function assertAnchorIntegrity(
+        PDO $db,
+        int $electionId
+    ): void {
+        // 1) Rantai hash lokal harus valid 100%.
+        $verification = self::verifyChainInternal($db, $electionId, true);
+
+        if (!$verification['valid']) {
+            throw new BlockchainIntegrityException(
+                'Integritas blockchain gagal — anchoring dibatalkan: ' .
+                $verification['message']
+            );
+        }
+
+        // 2) Merkle root hasil hitung ulang dari ballots harus sama
+        //    dengan yang tercatat di block election_sealed.
+        //    (verifyChainInternal sudah memeriksa ini; diulang eksplisit
+        //    agar pesan galatnya spesifik dan mudah diaudit.)
+        $sealed = self::findSealedBlock($db, $electionId);
+
+        if ($sealed === null || $sealed['merkle_root'] === null) {
+            throw new BlockchainIntegrityException(
+                'Integritas blockchain gagal — anchoring dibatalkan: ' .
+                'block election_sealed tidak memiliki merkle_root.'
+            );
+        }
+
+        $local = self::computeBallotRoot($db, $electionId);
+
+        if (
+            !hash_equals($sealed['merkle_root'], $local['root']) ||
+            $sealed['ballot_count'] !== $local['count']
+        ) {
+            throw new BlockchainIntegrityException(
+                'Integritas blockchain gagal — anchoring dibatalkan: ' .
+                'merkle_root di block election_sealed tidak cocok dengan ' .
+                'ballots saat ini (' . $local['count'] . ' ballot).'
+            );
+        }
+    }
+
+    /**
      * Terbitkan Merkle root ke NEAR testnet lewat sidecar.
      *
      * Selalu aman dipanggil setelah commit seal lokal:
@@ -622,7 +691,11 @@ class BlockchainService
      * - Sukses             → status 'anchored' + tx_hash tersimpan.
      * - Anchor dimatikan   → status 'none'.
      *
-     * Tidak PERNAH melempar exception — seal lokal sudah ter-commit.
+     * PENTING: sebelum sidecar dipanggil, rantai hash lokal dan
+     * merkle_root divalidasi ulang lewat assertAnchorIntegrity().
+     * Bila gagal, BlockchainIntegrityException dilempar dan anchor
+     * TIDAK dikirim. Selain kasus integritas di atas, method ini tidak
+     * pernah melempar exception — seal lokal sudah ter-commit.
      *
      * @return array{anchor_status: string, tx_hash: ?string,
      *               near_account: ?string, near_network: ?string,
@@ -644,11 +717,16 @@ class BlockchainService
             'anchor_error'  => null,
         ];
 
-        try {
-            if (!nearAnchorConfig()['enabled']) {
-                return $empty;
-            }
+        if (!nearAnchorConfig()['enabled']) {
+            return $empty;
+        }
 
+        // ── Gerbang integritas (WAJIB, sebelum POST /anchor) ────
+        // Sengaja di luar try/catch: kegagalan integritas harus
+        // menggagalkan anchoring, bukan ditelan menjadi 'pending'.
+        self::assertAnchorIntegrity($db, $electionId);
+
+        try {
             $resp = nearAnchorPublish(
                 (string) $electionId,
                 $merkleRoot,

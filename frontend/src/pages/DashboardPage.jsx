@@ -1056,6 +1056,8 @@ function BlockchainAuditPanel() {
       const data = await readJson(res)
 
       // HTTP 409 pada verify berarti chain tidak valid.
+      // HTTP 409 pada seal/anchor berarti gerbang integritas menolak
+      // anchoring (data lokal korup) — error, sidecar tidak dipanggil.
       // HTTP 502 pada anchor berarti transaksi NEAR gagal.
       // HTTP 422 pada anchor berarti state belum memungkinkan (mis. belum
       // di-seal) — kondisi wajar, bukan kegagalan sistem.
@@ -1091,6 +1093,13 @@ function BlockchainAuditPanel() {
       setProcessing(false)
     }
   }
+
+  const isInvalid = Boolean(result) && !result.success && !result.notice
+  const statusColor = result?.success
+    ? '#15803d'
+    : isInvalid
+    ? '#b91c1c'
+    : '#b45309'
 
   return (
     <section
@@ -1232,15 +1241,16 @@ function BlockchainAuditPanel() {
 
         {result && (
           <div
-            role="status"
+            role={isInvalid ? 'alert' : 'status'}
             style={{
               marginTop: '1.25rem',
               padding: '1rem',
-              border: '1px solid #ddd',
+              border: isInvalid ? '1px solid #fca5a5' : '1px solid #ddd',
               borderRadius: '10px',
+              background: isInvalid ? '#fef2f2' : undefined,
             }}
           >
-            <h3 style={{ marginTop: 0 }}>
+            <h3 style={{ marginTop: 0, color: isInvalid ? '#b91c1c' : undefined }}>
               {result.action === 'seal'
                 ? 'Hasil Sealing'
                 : result.action === 'anchor'
@@ -1250,14 +1260,23 @@ function BlockchainAuditPanel() {
 
             <p>
               <strong>Status: </strong>
-              {result.success
-                ? 'Berhasil / Valid'
-                : result.notice
-                ? 'Belum Dapat Dilakukan'
-                : 'Tidak Valid'}
+              <span style={{ color: statusColor, fontWeight: 700 }}>
+                {result.success
+                  ? 'Berhasil / Valid'
+                  : result.notice
+                  ? 'Belum Dapat Dilakukan'
+                  : 'Tidak Valid'}
+              </span>
             </p>
 
-            <p>{result.message}</p>
+            <p
+              style={{
+                color: isInvalid ? '#b91c1c' : undefined,
+                fontWeight: isInvalid ? 600 : undefined,
+              }}
+            >
+              {result.message}
+            </p>
 
             {result.data && (
               <div style={{ fontSize: '0.85rem', overflowWrap: 'anywhere' }}>
@@ -1299,7 +1318,12 @@ function BlockchainAuditPanel() {
                 )}
 
                 {result.data.failed_block !== undefined && (
-                  <p>
+                  <p
+                    style={{
+                      color: isInvalid ? '#b91c1c' : undefined,
+                      fontWeight: isInvalid ? 600 : undefined,
+                    }}
+                  >
                     Failed Block: {result.data.failed_block}
                   </p>
                 )}

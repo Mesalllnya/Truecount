@@ -18,7 +18,7 @@ flowchart LR
     subgraph host["Docker host"]
         backend["backend<br/>php:8.3-apache<br/>:80 → host :8000"]
         db[("db<br/>mysql:8.0<br/>volume: db_data")]
-        storage[("Volume backend_storage<br/>+ backend_uploads<br/>foto auth, foto ID,<br/>file terenkripsi, log, foto kandidat")]
+        storage[("Volume backend_storage<br/>foto auth, foto ID,<br/>file terenkripsi, log, foto kandidat")]
         sidecar["sidecar<br/>node:22-alpine<br/>:8787 (loopback host)"]
 
         backend -->|"SQL :3306"| db
@@ -212,13 +212,15 @@ dalam image). Daftar lengkap ada di [`.env.docker.example`](../../.env.docker.ex
 
 ## 5. Data & backup
 
-Tiga volume Docker yang dipakai:
+Dua volume Docker yang dipakai:
 
 | Volume | Isi | Wajib di-backup |
 |---|---|---|
 | `truecount_db_data` | Database MySQL | ✅ |
-| `truecount_backend_storage` | Foto auth (terenkripsi), foto ID, file terenkripsi, log | ✅ |
-| `truecount_backend_uploads` | Foto kandidat | ✅ |
+| `truecount_backend_storage` | Foto auth (terenkripsi), foto ID, file terenkripsi, log, foto kandidat | ✅ |
+
+> Folder `backend/uploads` lama sudah tidak di-mount sebagai volume. Foto
+> kandidat baru disimpan di `backend_storage/private/candidate-photos/`.
 
 Nama volume bisa berbeda jika project directory di-rename; cek dengan
 `docker volume ls`.
@@ -362,7 +364,7 @@ Backend juga menerima prefix `/api` dan akan membuangnya, jadi
 - Pakai password DB dan secret acak; jangan commit `.env.docker`.
 - Set `APP_ENV=production`, `RUN_SEED=false`.
 - Batasi resource container bila perlu (`deploy.resources` atau flag `--cpus`/`--memory`).
-- Backup `db_data`, `backend_storage`, dan `backend_uploads` secara berkala,
+- Backup `db_data` dan `backend_storage` secara berkala,
   plus `sidecar/.env` (kunci privat NEAR) ke tempat offline.
 - Port sidecar hanya dibuka di loopback host (`127.0.0.1:8787`). Jangan
   ganti ke `0.0.0.0` — endpoint sidecar tidak memakai autentikasi, dan
@@ -388,7 +390,7 @@ Image yang sama bisa dipakai di Kubernetes. Yang perlu disesuaikan:
 2. Simpan konfigurasi di `Secret`/`ConfigMap` (jangan di image).
 3. Jalankan migrasi sebagai **initContainer** atau Job, bukan di setiap replica.
    Set `RUN_MIGRATIONS=false` di container utama.
-4. Mount PVC ke `/var/www/html/backend/storage` dan `/var/www/html/backend/uploads`.
+4. Mount PVC ke `/var/www/html/backend/storage`.
 5. Probe memakai `GET /health`.
 
 Contoh ringkas:
@@ -427,8 +429,6 @@ spec:
           volumeMounts:
             - name: storage
               mountPath: /var/www/html/backend/storage
-            - name: uploads
-              mountPath: /var/www/html/backend/uploads
           readinessProbe:
             httpGet: { path: /health, port: 80 }
             initialDelaySeconds: 10
@@ -438,8 +438,6 @@ spec:
       volumes:
         - name: storage
           persistentVolumeClaim: { claimName: truecount-storage }
-        - name: uploads
-          persistentVolumeClaim: { claimName: truecount-uploads }
 ---
 apiVersion: v1
 kind: Service

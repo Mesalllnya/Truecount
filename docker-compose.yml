@@ -65,7 +65,6 @@ services:
       - "${BACKEND_PORT:-8000}:80"
     volumes:
       - backend_storage:/var/www/html/backend/storage
-      - backend_uploads:/var/www/html/backend/uploads
 
   # NEAR anchor sidecar (Issue #79) — memegang kunci privat NEAR dan
   # menerbitkan Merkle root hasil seal ke NEAR testnet. Hanya menerima
@@ -99,4 +98,3 @@ services:
 volumes:
   db_data:
   backend_storage:
-  backend_uploads:

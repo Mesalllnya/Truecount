@@ -29,11 +29,10 @@ mkdir -p \
     "$STORAGE_ROOT/private/decrypted-messages" \
     "$STORAGE_ROOT/private/candidate-photos" \
     "$STORAGE_ROOT/private/admin-private" \
-    "$STORAGE_ROOT/temp" \
-    backend/uploads/candidates
+    "$STORAGE_ROOT/temp"
 
 # Volume Docker dibuat sebagai root; Apache berjalan sebagai www-data.
-chown -R www-data:www-data "$STORAGE_ROOT" backend/uploads 2>/dev/null || true
+chown -R www-data:www-data "$STORAGE_ROOT" 2>/dev/null || true
 
 # ── 2 & 3. Tunggu database lalu migrasi ─────────────────────────────────────
 wait_for_db() {

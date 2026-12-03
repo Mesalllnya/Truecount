@@ -463,7 +463,7 @@ async function handleUpdateCandidate(e) {
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-content" onClick={e => e.stopPropagation()}>
+      <div className="modal-content" style={{ maxWidth: '1060px' }} onClick={e => e.stopPropagation()}>
         <div className="modal-header">
           <h2>Pasangan Calon: {election.title}</h2>
           <button className="modal-close-btn" onClick={onClose} aria-label="Tutup">✕</button>
@@ -623,7 +623,7 @@ async function handleUpdateCandidate(e) {
                             <div style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>{c.vision}</div>
                           )}
                           {c.mission && (
-                            <div style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>Misi: {c.mission}</div>
+                            <div style={{ fontSize: '0.78rem', color: 'var(--muted)', whiteSpace: 'pre-line', lineHeight: 1.5 }}>Misi:{'\n'}{c.mission}</div>
                           )}
                         </div>
                       </div>

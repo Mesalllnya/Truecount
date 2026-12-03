@@ -411,7 +411,7 @@ export default function VotePage() {
                     )}
 
                     {c.mission && (
-                      <p style={{ fontSize: '0.78rem', color: 'var(--muted)', marginTop: '0.3rem', maxWidth: '32ch', textAlign: 'center' }}>
+                      <p style={{ fontSize: '0.78rem', color: 'var(--muted)', marginTop: '0.5rem', width: '100%', textAlign: 'left', whiteSpace: 'pre-line', lineHeight: 1.55 }}>
                         {c.mission}
                       </p>
                     )}

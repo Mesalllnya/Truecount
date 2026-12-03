@@ -16,6 +16,7 @@ import {
   Upload,
   Eye,
   EyeOff,
+  Download,
 } from 'lucide-react'
 
 import { apiUrl } from '../lib/appConfig'
@@ -81,6 +82,76 @@ function getFileExtension(mimeType) {
   return 'webm'
 }
 
+function encodePcm16Wav(samples, sampleRate) {
+  const numSamples = samples.length
+  const dataSize = numSamples * 2
+  const buffer = new ArrayBuffer(44 + dataSize)
+  const view = new DataView(buffer)
+
+  const writeAscii = (offset, str) => {
+    for (let i = 0; i < str.length; i += 1) {
+      view.setUint8(offset + i, str.charCodeAt(i))
+    }
+  }
+
+  writeAscii(0, 'RIFF')
+  view.setUint32(4, 36 + dataSize, true)
+  writeAscii(8, 'WAVE')
+  writeAscii(12, 'fmt ')
+  view.setUint32(16, 16, true)
+  view.setUint16(20, 1, true)
+  view.setUint16(22, 1, true)
+  view.setUint32(24, sampleRate, true)
+  view.setUint32(28, sampleRate * 2, true)
+  view.setUint16(32, 2, true)
+  view.setUint16(34, 16, true)
+  writeAscii(36, 'data')
+  view.setUint32(40, dataSize, true)
+
+  let offset = 44
+  for (let i = 0; i < numSamples; i += 1) {
+    const sample = Math.max(-1, Math.min(1, samples[i]))
+    view.setInt16(offset, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true)
+    offset += 2
+  }
+
+  return buffer
+}
+
+async function convertBlobToWav(blob, targetSampleRate = 16000) {
+  const AudioCtx = window.AudioContext || window.webkitAudioContext
+  if (!AudioCtx) return blob
+
+  const ctx = new AudioCtx()
+  try {
+    const arrayBuffer = await blob.arrayBuffer()
+    const decoded = await ctx.decodeAudioData(arrayBuffer.slice(0))
+    const duration = Math.max(0.1, decoded.duration || 0.1)
+    const length = Math.max(1, Math.ceil(duration * targetSampleRate))
+
+    let channelData
+    let actualRate = decoded.sampleRate || 44100
+
+    if (typeof window.OfflineAudioContext === 'function') {
+      const offline = new OfflineAudioContext(1, length, targetSampleRate)
+      const source = offline.createBufferSource()
+      source.buffer = decoded
+      source.connect(offline.destination)
+      source.start(0)
+      const rendered = await offline.startRendering()
+      channelData = rendered.getChannelData(0)
+      actualRate = targetSampleRate
+    } else {
+      channelData = decoded.getChannelData(0)
+    }
+
+    const wavBuffer = encodePcm16Wav(channelData, actualRate)
+    return new Blob([wavBuffer], { type: 'audio/wav' })
+  } finally {
+    await ctx.close().catch(() => {})
+  }
+}
+
 export default function VoiceMessagesPanel() {
   const { token } = useAuth()
 
@@ -113,6 +184,7 @@ export default function VoiceMessagesPanel() {
   const [loadingInbox, setLoadingInbox] = useState(false)
   const [loadingSent, setLoadingSent] = useState(false)
   const [loadingAudioId, setLoadingAudioId] = useState(null)
+  const [downloadingAudioId, setDownloadingAudioId] = useState(null)
 
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
@@ -311,7 +383,7 @@ export default function VoiceMessagesPanel() {
         streamRef.current = null
       }
 
-      recorder.onstop = () => {
+      recorder.onstop = async () => {
         clearInterval(timerRef.current)
 
         if (failed) {
@@ -322,7 +394,7 @@ export default function VoiceMessagesPanel() {
         const chunks = chunksRef.current
         chunksRef.current = []
 
-        const blob = new Blob(chunks, {
+        const rawBlob = new Blob(chunks, {
           type: recorder.mimeType || mimeType,
         })
 
@@ -340,7 +412,7 @@ export default function VoiceMessagesPanel() {
         setRecording(false)
         setElapsed(0)
 
-        if (blob.size === 0) {
+        if (rawBlob.size === 0) {
           setRecordedBlob(null)
           setRecordedDuration(0)
           setError(
@@ -349,12 +421,21 @@ export default function VoiceMessagesPanel() {
           return
         }
 
-        setRecordedBlob(blob)
+        // Konversi ke 16-bit PCM WAV agar file terenkripsi bisa diputar
+        // di media player eksternal sebagai suara radio rusak.
+        let finalBlob = rawBlob
+        try {
+          finalBlob = await convertBlobToWav(rawBlob)
+        } catch {
+          finalBlob = rawBlob
+        }
+
+        setRecordedBlob(finalBlob)
         setRecordedDuration(duration)
 
         clearPreviewUrl()
 
-        const url = URL.createObjectURL(blob)
+        const url = URL.createObjectURL(finalBlob)
         previewUrlRef.current = url
         setPreviewUrl(url)
       }
@@ -578,6 +659,52 @@ export default function VoiceMessagesPanel() {
     }
   }
 
+  async function downloadEncryptedMessage(message) {
+    setError('')
+    setSuccess('')
+    setDownloadingAudioId(message.id)
+
+    try {
+      const response = await fetch(
+        apiUrl(`/voice-messages/${message.id}/download`),
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      )
+
+      if (!response.ok) {
+        const data = await readJson(response)
+        throw new Error(data.error || 'Gagal mengunduh file terenkripsi.')
+      }
+
+      const disposition = response.headers.get('Content-Disposition') || ''
+      const match = disposition.match(/filename="?([^";]+)"?/i)
+      const fallbackExt = getFileExtension(message.mime_type || 'audio/wav')
+      const filename = match?.[1] || `voice-message-${message.id}-encrypted.${fallbackExt}`
+
+      const blob = await response.blob()
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = filename
+      document.body.appendChild(anchor)
+      anchor.click()
+      anchor.remove()
+
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+
+      setSuccess(
+        'File terenkripsi diunduh — jika diputar di luar aplikasi akan terdengar seperti radio rusak.'
+      )
+    } catch (err) {
+      setError(err.message || 'Gagal mengunduh file terenkripsi.')
+    } finally {
+      setDownloadingAudioId(null)
+    }
+  }
+
   async function markAsRead(messageId) {
     try {
       const response = await fetch(
@@ -796,7 +923,7 @@ export default function VoiceMessagesPanel() {
 
           <p className="voice-hint">
             <ShieldCheck size={14} />
-            Audio dienkripsi ganda: ChaCha20-Poly1305 di server + AES-256-GCM sesi saat pengiriman. Hanya bisa diputar di dalam aplikasi.
+            Audio diamankan berlapis: enkripsi radio-rusak di penyimpanan + AES-256-GCM sesi saat pemutaran di aplikasi.
           </p>
         </div>
       </section>
@@ -990,6 +1117,8 @@ export default function VoiceMessagesPanel() {
                       <audio
                         className="voice-playback"
                         controls
+                        controlsList="nodownload"
+                        onContextMenu={e => e.preventDefault()}
                         autoPlay
                         src={audioUrl}
                         onEnded={clearAudioUrl}
@@ -997,27 +1126,47 @@ export default function VoiceMessagesPanel() {
                     )}
                   </div>
 
-                  <button
-                    type="button"
-                    className="voice-play-button"
-                    onClick={() => playMessage(message)}
-                    disabled={
-                      loadingAudioId === message.id
-                    }
-                    title="Putar pesan"
-                    aria-label={`Putar pesan dari ${message.sender_username}`}
-                  >
-                    {loadingAudioId === message.id ? (
-                      <RefreshCw
-                        size={17}
-                        className="voice-spinning"
-                      />
-                    ) : playingMessageId === message.id ? (
-                      <Pause size={18} />
-                    ) : (
-                      <Play size={18} />
-                    )}
-                  </button>
+                  <div className="voice-card-actions">
+                    <button
+                      type="button"
+                      className="voice-download-button"
+                      onClick={() => downloadEncryptedMessage(message)}
+                      disabled={downloadingAudioId === message.id}
+                      title="Unduh file terenkripsi (radio rusak)"
+                      aria-label={`Unduh file terenkripsi dari ${message.sender_username}`}
+                    >
+                      {downloadingAudioId === message.id ? (
+                        <RefreshCw
+                          size={16}
+                          className="voice-spinning"
+                        />
+                      ) : (
+                        <Download size={17} />
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      className="voice-play-button"
+                      onClick={() => playMessage(message)}
+                      disabled={
+                        loadingAudioId === message.id
+                      }
+                      title="Putar pesan"
+                      aria-label={`Putar pesan dari ${message.sender_username}`}
+                    >
+                      {loadingAudioId === message.id ? (
+                        <RefreshCw
+                          size={17}
+                          className="voice-spinning"
+                        />
+                      ) : playingMessageId === message.id ? (
+                        <Pause size={18} />
+                      ) : (
+                        <Play size={18} />
+                      )}
+                    </button>
+                  </div>
                 </article>
               ))
             )
@@ -1090,6 +1239,26 @@ export default function VoiceMessagesPanel() {
                       : ''}
                     {(message.file_size / 1024).toFixed(1)} KB
                   </span>
+                </div>
+
+                <div className="voice-card-actions">
+                  <button
+                    type="button"
+                    className="voice-download-button"
+                    onClick={() => downloadEncryptedMessage(message)}
+                    disabled={downloadingAudioId === message.id}
+                    title="Unduh file terenkripsi (radio rusak)"
+                    aria-label={`Unduh file terenkripsi untuk ${message.recipient_username}`}
+                  >
+                    {downloadingAudioId === message.id ? (
+                      <RefreshCw
+                        size={16}
+                        className="voice-spinning"
+                      />
+                    ) : (
+                      <Download size={17} />
+                    )}
+                  </button>
                 </div>
               </article>
             ))

@@ -509,6 +509,18 @@ match (true) {
         $_GET['id'] = $m[1];
         require_once __DIR__ . '/api/voice-messages/show_audio.php';
     })(),
+    preg_match('#^/voice-messages/(\d+)/audio$#', $uri) => (function () {
+        jsonResponse(['error' => 'Method tidak diizinkan.'], 405);
+    })(),
+
+    // GET /voice-messages/{id}/download - unduh file audio terenkripsi (suara radio rusak)
+    preg_match('#^/voice-messages/(\d+)/download$#', $uri, $m) && $method === 'GET' => (function () use ($m) {
+        $_GET['id'] = $m[1];
+        require_once __DIR__ . '/api/voice-messages/download.php';
+    })(),
+    preg_match('#^/voice-messages/(\d+)/download$#', $uri) => (function () {
+        jsonResponse(['error' => 'Method tidak diizinkan.'], 405);
+    })(),
 
     preg_match('#^/voice-messages/(\d+)/read$#', $uri, $m) && $method === 'POST' => (function () use ($m) {
         $_GET['id'] = $m[1];

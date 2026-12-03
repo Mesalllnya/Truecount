@@ -116,11 +116,12 @@ if ($ciphertext === false) {
     jsonResponse(['error' => 'Gagal mengenkripsi audio untuk pengiriman.'], 500);
 }
 
-// video/mp4 dan video/webm dari finfo → normalkan ke audio/* untuk browser.
+// video/mp4, video/webm, dan audio/x-wav → normalkan ke audio/* standar untuk browser.
 $responseMimeType = match ($audio['mime_type']) {
-    'video/webm' => 'audio/webm',
-    'video/mp4'  => 'audio/mp4',
-    default      => $audio['mime_type'],
+    'video/webm'  => 'audio/webm',
+    'video/mp4'   => 'audio/mp4',
+    'audio/x-wav' => 'audio/wav',
+    default       => $audio['mime_type'],
 };
 
 // Encode semua nilai biner ke Base64 (tanpa spasi ekstra).

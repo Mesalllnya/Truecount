@@ -241,17 +241,16 @@ class FileEncryptionService
         $ext = $mimeToExt[$mimeType] ?? 'enc';
 
         if ($isAudio) {
-            // Obfuscate: header format dipertahankan, samples di-XOR.
-            // Nonce TIDAK disisipkan ke file — cukup disimpan di kolom
-            // `nonce` database. Dengan begitu signature audio (RIFF/EBML/
-            // OggS/ftyp) tetap berada di offset 0 sehingga file hasil
-            // simpan bisa langsung dibuka media player (berisi noise).
-            $obfResult = AudioObfuscationService::obfuscate($plaintext, $mimeType);
+            // Obfuscate: header format dipertahankan, samples diacak dengan
+            // broken-radio cipher (v2). Nonce disimpan di kolom `nonce`
+            // database (tidak diprefix ke file) agar signature audio tetap
+            // berada di offset 0 dan file dapat dibuka media player eksternal
+            // dengan suara radio rusak / tidak jelas.
+            $obfResult   = AudioObfuscationService::obfuscate($plaintext, $mimeType);
             $storedBytes = $obfResult['data'];
             $algorithm   = self::ALGORITHM_AUDIO;
-            // nonce & auth_tag diisi placeholder (kolom NOT NULL).
-            $dbNonce   = $obfResult['nonce'];   // 32 hex chars — disimpan di DB
-            $dbAuthTag = 'obfuscated';
+            $dbNonce     = $obfResult['nonce'];   // 32 hex chars — disimpan di DB
+            $dbAuthTag   = $obfResult['mode'];    // 'radio_v2'
         } else {
             // ChaCha20-Poly1305 untuk file non-audio.
             $aad       = self::getAAD($userId);
@@ -350,13 +349,12 @@ class FileEncryptionService
     }
 
     /**
-     * Ambil file milik user dan lakukan dekripsi.
+     * Ambil record file milik user dari database, validasi path & metadata,
+     * baca bytes dari disk, dan verifikasi SHA-256.
      *
-     * @param string|null $subdirPrefix Batasi ke subfolder tertentu,
-     *                                  mis. 'admin-private/' untuk storage
-     *                                  pribadi admin. Null = semua subfolder.
+     * @return array{file: array<string, mixed>, storedRaw: string}
      */
-    public static function decryptById(
+    private static function loadVerifiedFileRecord(
         int $fileId,
         int $userId,
         ?string $subdirPrefix = null
@@ -481,6 +479,28 @@ class FileEncryptionService
             );
         }
 
+        return [
+            'file'      => $file,
+            'storedRaw' => $storedRaw,
+        ];
+    }
+
+    /**
+     * Ambil file milik user dan lakukan dekripsi.
+     *
+     * @param string|null $subdirPrefix Batasi ke subfolder tertentu,
+     *                                  mis. 'admin-private/' untuk storage
+     *                                  pribadi admin. Null = semua subfolder.
+     */
+    public static function decryptById(
+        int $fileId,
+        int $userId,
+        ?string $subdirPrefix = null
+    ): array {
+        $record    = self::loadVerifiedFileRecord($fileId, $userId, $subdirPrefix);
+        $file      = $record['file'];
+        $storedRaw = $record['storedRaw'];
+
         if ($file['algorithm'] === self::ALGORITHM_AUDIO) {
             // Nonce diambil dari database (kolom `nonce`).
             $nonce = is_string($file['nonce']) ? $file['nonce'] : '';
@@ -495,16 +515,21 @@ class FileEncryptionService
 
             // Kompatibilitas format lama: file yang dibuat sebelum perbaikan
             // menyimpan nonce sebagai prefix 32 byte pertama sehingga signature
-            // audio bergeser. Deteksi:32 byte pertama sama persis dengan nonce
+            // audio bergeser. Deteksi: 32 byte pertama sama persis dengan nonce
             // di database → buang prefix-nya.
             if (substr($storedRaw, 0, 32) === $nonce) {
                 $obfuscated = substr($storedRaw, 32);
             }
 
+            $mode = ($file['auth_tag'] === 'obfuscated')
+                ? AudioObfuscationService::MODE_V1
+                : AudioObfuscationService::MODE_V2;
+
             $plaintext = AudioObfuscationService::deobfuscate(
                 $obfuscated,
                 $file['mime_type'],
-                $nonce
+                $nonce,
+                $mode
             );
         } else {
             // ChaCha20-Poly1305 untuk file non-audio (backward compatible).
@@ -528,6 +553,47 @@ class FileEncryptionService
             'mime_type'     => $file['mime_type'],
             'file_size'     => (int) $file['file_size'],
             'content'       => $plaintext
+        ];
+    }
+
+    /**
+     * Ambil audio dalam bentuk terenkripsi/obfuscated (suara radio rusak)
+     * untuk kebutuhan unduhan eksternal tanpa membocorkan plaintext.
+     */
+    public static function getObfuscatedAudioById(
+        int $fileId,
+        int $userId,
+        ?string $subdirPrefix = null
+    ): array {
+        $record    = self::loadVerifiedFileRecord($fileId, $userId, $subdirPrefix);
+        $file      = $record['file'];
+        $storedRaw = $record['storedRaw'];
+
+        if ($file['algorithm'] === self::ALGORITHM_AUDIO) {
+            $nonce      = is_string($file['nonce']) ? $file['nonce'] : '';
+            $obfuscated = $storedRaw;
+
+            if ($nonce !== '' && substr($storedRaw, 0, 32) === $nonce) {
+                $obfuscated = substr($storedRaw, 32);
+            }
+        } else {
+            // Fallback untuk rekaman lama yang tersimpan sebagai ChaCha20-Poly1305 murni:
+            // dekripsi sementara lalu obfuscate agar unduhan tetap berupa audio radio rusak.
+            $plaintext = ChaCha20Poly1305Service::decrypt(
+                base64_encode($storedRaw),
+                $file['nonce'],
+                $file['auth_tag'],
+                self::getAAD($userId)
+            );
+            $obfResult  = AudioObfuscationService::obfuscate($plaintext, $file['mime_type']);
+            $obfuscated = $obfResult['data'];
+        }
+
+        return [
+            'original_name' => $file['original_name'],
+            'mime_type'     => $file['mime_type'],
+            'file_size'     => strlen($obfuscated),
+            'content'       => $obfuscated,
         ];
     }
 

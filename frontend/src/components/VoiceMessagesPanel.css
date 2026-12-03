@@ -447,7 +447,39 @@
   margin-top: 5px;
 }
 
-/* PLAY BUTTON */
+/* PLAY & DOWNLOAD BUTTONS */
+
+.voice-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.voice-download-button {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border: 1px solid #d1d5db;
+  border-radius: 50%;
+  background: #ffffff;
+  color: #374151;
+  cursor: pointer;
+  transition: 0.2s;
+}
+
+.voice-download-button:hover:not(:disabled) {
+  background: #f9fafb;
+  border-color: #ef3434;
+  color: #ef3434;
+}
+
+.voice-download-button:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
 
 .voice-play-button {
   display: grid;
@@ -576,9 +608,10 @@
     height: 38px;
   }
 
+  .voice-download-button,
   .voice-play-button {
-    width: 38px;
-    height: 38px;
+    width: 36px;
+    height: 36px;
   }
 }
 
@@ -586,6 +619,7 @@
 
 .voice-button:focus-visible,
 .voice-refresh:focus-visible,
+.voice-download-button:focus-visible,
 .voice-play-button:focus-visible,
 .voice-subtab:focus-visible,
 .voice-alert button:focus-visible {
@@ -601,6 +635,7 @@
 
   .voice-button,
   .voice-refresh,
+  .voice-download-button,
   .voice-play-button,
   .voice-subtab,
   .voice-message-card {
